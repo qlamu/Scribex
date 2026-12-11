@@ -34,4 +34,45 @@ defmodule SimplePDF.ReaderTest do
       assert status == 0, output
     end
   end
+
+  @tag :reader
+  @tag :tmp_dir
+  test "both writers repeat page regions around a three-page table", %{tmp_dir: dir} do
+    font = File.read!(Path.join(__DIR__, "fixtures/tiny-unicode.ttf"))
+    jpeg = File.read!(Path.join(__DIR__, "fixtures/swatch.jpg"))
+
+    opts = [
+      size: {200, 144},
+      margin: 20,
+      page_numbers: true,
+      header:
+        {20,
+         fn page, x, y ->
+           page |> PDF.text(x, y + 10, "Report") |> PDF.image(x + 80, y, jpeg, 20)
+         end},
+      footer: {24, fn page, x, y -> PDF.text(page, x, y + 10, "AΑ", font: :custom) end}
+    ]
+
+    build = fn doc ->
+      doc
+      |> PDF.register_font(:custom, font)
+      |> PDF.table([{"Shipment", 150}], Enum.map(1..8, &["ID-#{&1}"]),
+        size: 10,
+        leading: 12,
+        padding: 1.5
+      )
+    end
+
+    buffered = Path.join(dir, "buffered.pdf")
+    streamed = Path.join(dir, "streamed.pdf")
+    PDF.write!(buffered, build.(PDF.new(opts)))
+    PDF.write_stream!(streamed, opts, build)
+
+    {output, status} =
+      System.cmd("python3", [Path.join(__DIR__, "read_page_regions.py"), buffered, streamed],
+        stderr_to_stdout: true
+      )
+
+    assert status == 0, output
+  end
 end

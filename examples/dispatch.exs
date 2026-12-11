@@ -21,15 +21,22 @@ doc =
     title: "Registre des expéditions — Décembre 2026",
     author: "Atelier du Canal",
     margin: {48, 46},
-    page_numbers: true
+    page_numbers: true,
+    header:
+      {44,
+       fn page, x, y ->
+         PDF.text(page, x, y + 32, "Registre des expéditions", font: :times, size: 32)
+       end},
+    footer:
+      {20,
+       fn page, x, y ->
+         PDF.text(page, x, y + 12, "ATELIER DU CANAL",
+           font: :helvetica_bold,
+           size: 10,
+           color: "#177064"
+         )
+       end}
   )
-  |> PDF.paragraph("ATELIER DU CANAL",
-    font: :helvetica_bold,
-    size: 10,
-    leading: 26,
-    color: "#177064"
-  )
-  |> PDF.paragraph("Registre des expéditions", font: :times, size: 32, leading: 44)
   |> PDF.paragraph("Du 1 au 12 décembre 2026", size: 12, color: "#435A64", leading: 26)
   |> PDF.paragraph("36 expéditions  •  #{Enum.sum(Enum.map(rows, &List.last/1))} colis",
     font: :helvetica_bold,

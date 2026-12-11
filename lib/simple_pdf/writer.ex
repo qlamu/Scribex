@@ -11,8 +11,8 @@ defmodule SimplePDF.Writer do
 
     {kids, {_next, reversed}} =
       pages
-      |> Enum.map_reduce(objects, fn ops, objects ->
-        {stream_id, objects} = add(objects, stream(Enum.reverse(ops), doc.compress))
+      |> Enum.map_reduce(objects, fn commands, objects ->
+        {stream_id, objects} = add(objects, stream(commands, doc.compress))
 
         {page_id, objects} =
           add(objects, page_object(ref(stream_id)))
@@ -24,9 +24,25 @@ defmodule SimplePDF.Writer do
     [@header, serialize_tail(roots, Enum.reverse(reversed), [], byte_size(@header))]
   end
 
+  defp draw_regions(doc, used) do
+    # Render once, after body fonts and images have their resource names.
+    # The detached page lets a callback draw without touching the streaming file.
+    page = %{doc | used: used, ops: [], finished: [], output: nil}
+
+    [{"PageHeader", doc.top, doc.header}, {"PageFooter", Layout.body_bottom(doc), doc.footer}]
+    |> Enum.reject(fn {_, _, {_, draw}} -> is_nil(draw) end)
+    |> Enum.map_reduce(page, fn {name, y, {height, draw}}, page ->
+      drawn = Layout.draw_positioned(%{page | cursor: y, ops: []}, y, draw, name)
+      box = [doc.left, doc.height - y - height, doc.width - doc.left, doc.height - y]
+      {{name, box, Enum.reverse(drawn.ops)}, drawn}
+    end)
+  end
+
   defp resources(doc, used, objects) do
+    {regions, doc} = draw_regions(doc, used)
+
     {resources, objects} =
-      used
+      doc.used
       |> Enum.sort_by(fn {_, {tag, _}} -> tag end)
       |> Enum.map_reduce(objects, fn {key, {tag, used}}, objects ->
         {id, objects} = font(Font.lookup!(doc, key), used, doc.compress, objects)
@@ -51,7 +67,23 @@ defmodule SimplePDF.Writer do
         {["/", image.tag, " ", ref(id), " "], objects}
       end)
 
-    {resources, images, objects}
+    {forms, objects} =
+      Enum.map_reduce(regions, objects, fn {name, box, commands}, objects ->
+        dict = [
+          " /Type /XObject /Subtype /Form /BBox [",
+          Enum.map_join(box, " ", &Layout.number/1),
+          "] /Resources << /Font << ",
+          resources,
+          " >> /XObject << ",
+          images,
+          " >> >>"
+        ]
+
+        {id, objects} = add(objects, stream(commands, doc.compress, dict))
+        {["/", name, " ", ref(id), " "], objects}
+      end)
+
+    {resources, [images, forms], objects}
   end
 
   defp page_object(contents),
@@ -95,12 +127,20 @@ defmodule SimplePDF.Writer do
       pages
       |> Enum.with_index(1)
       |> Enum.map_reduce(doc.used, fn {ops, index}, used ->
-        page = number_page(%{doc | ops: ops, used: used}, index, total)
-        {page.ops, page.used}
+        number = number_page(%{doc | ops: [], used: used}, index, total)
+        {[page_commands(doc, ops), number.ops], number.used}
       end)
     else
-      {pages, doc.used}
+      {Enum.map(pages, &page_commands(doc, &1)), doc.used}
     end
+  end
+
+  defp page_commands(doc, ops) do
+    [
+      if(elem(doc.header, 1), do: "/PageHeader Do\n", else: []),
+      Enum.reverse(ops),
+      if(elem(doc.footer, 1), do: "/PageFooter Do\n", else: [])
+    ]
   end
 
   defp number_page(doc, index, total) do
@@ -147,10 +187,17 @@ defmodule SimplePDF.Writer do
       {:error, reason} -> raise File.Error, reason: reason, action: "get position", path: out.path
     end
 
-    object = indirect(out.next, stream(Enum.reverse(doc.ops), doc.compress))
+    object = indirect(out.next, stream(page_commands(doc, doc.ops), doc.compress))
     write_bytes!(out.io, object, out.path)
     output = %{out | next: out.next + 1, offset: out.offset + IO.iodata_length(object)}
-    %{doc | output: output, finished: [out.offset | doc.finished], ops: [], cursor: doc.top}
+
+    %{
+      doc
+      | output: output,
+        finished: [out.offset | doc.finished],
+        ops: [],
+        cursor: Layout.body_top(doc)
+    }
   end
 
   defp finish_stream(%{output: out} = doc) do

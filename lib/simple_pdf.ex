@@ -10,7 +10,7 @@ defmodule SimplePDF do
 
       SimplePDF.write!("releve.pdf", doc)
 
-  Coordinates are points from the top left. Flow starts at the top margin.
+  Coordinates are points from the top left. Flow starts below the top margin and any header.
   Paragraphs and tables advance the cursor and paginate. Positioned primitives
   leave the cursor in place and may intentionally draw outside the page.
   """
@@ -21,6 +21,8 @@ defmodule SimplePDF do
             height: 841.89,
             left: 48,
             top: 48,
+            header: {0, nil},
+            footer: {0, nil},
             cursor: 48,
             finished: [],
             output: nil,
@@ -37,7 +39,18 @@ defmodule SimplePDF do
   @type source :: t() | String.t()
   @style_keys [:font, :size, :leading, :color, :align]
 
-  @doc "Start a document. Options are :size (:a4, :letter, :a4_landscape or {w,h}), :margin (points or {horizontal,vertical}), :title, :author, :compress and :page_numbers."
+  @doc """
+  Start a document. Options include `:size` (`:a4`, `:letter`, `:a4_landscape`
+  or `{width, height}`), `:margin` (points or `{horizontal, vertical}`),
+  `:title`, `:author`, `:compress`, `:page_numbers`, `:header` and `:footer`.
+
+  Set either `:header` or `:footer` to `{height, fn page, x, y -> ... end}`.
+  The callback receives the region's top-left corner in points. Return the page
+  after drawing with positioned primitives such as `text/5` or `image/5`.
+  Each callback runs once per render, with access to registered fonts. Its drawing
+  is clipped to the reserved region and repeated on every page, including empty
+  pages. Built-in page numbers appear in the bottom margin below the footer.
+  """
   @spec new(keyword()) :: t()
   def new(opts \\ []) do
     opts =
@@ -47,6 +60,8 @@ defmodule SimplePDF do
         title: "",
         author: "",
         compress: true,
+        header: nil,
+        footer: nil,
         page_numbers: false
       )
 
@@ -70,6 +85,12 @@ defmodule SimplePDF do
 
     unless is_boolean(opts[:compress]), do: raise(ArgumentError, "compress must be boolean")
 
+    {header_height, _} = header = page_region!(opts[:header], :header)
+    {footer_height, _} = footer = page_region!(opts[:footer], :footer)
+
+    if h - 2 * my <= header_height + footer_height,
+      do: raise(ArgumentError, "header and footer must leave a positive body height")
+
     unless is_boolean(opts[:page_numbers]) and (not opts[:page_numbers] or my >= 20),
       do:
         raise(
@@ -87,13 +108,28 @@ defmodule SimplePDF do
       height: h,
       left: mx,
       top: my,
-      cursor: my,
+      header: header,
+      footer: footer,
+      cursor: my + header_height,
       title: opts[:title],
       author: opts[:author],
       page_numbers: opts[:page_numbers],
       compress: opts[:compress]
     }
   end
+
+  defp page_region!(nil, _name), do: {0, nil}
+
+  defp page_region!({height, draw}, _name)
+       when is_number(height) and height > 0 and is_function(draw, 3),
+       do: {height, draw}
+
+  defp page_region!(_, name),
+    do:
+      raise(
+        ArgumentError,
+        "#{name} expects {height, draw} with a positive height and a 3-argument callback"
+      )
 
   @doc "Register static TrueType font bytes under an atom. The writer embeds used fonts in full."
   @spec register_font(t(), atom(), binary()) :: t()

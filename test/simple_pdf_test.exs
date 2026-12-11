@@ -80,6 +80,52 @@ defmodule SimplePDFTest do
     end
   end
 
+  test "either page region reserves its height across automatic and explicit breaks" do
+    for key <- [:header, :footer] do
+      draw = fn page, x, y ->
+        send(self(), {key, x, y})
+        PDF.text(page, x, y + 10, "repeated")
+      end
+
+      opts = [{key, {20, draw}}, size: {100, 80}, margin: 10, compress: false]
+      top = if key == :header, do: 30, else: 10
+      y = if key == :header, do: 10, else: 50
+
+      doc =
+        PDF.new(opts)
+        |> PDF.paragraph("one\ntwo\nthree", size: 10, leading: 20)
+        |> PDF.flow_block(20, fn page, x, y ->
+          assert y == top + 20
+          PDF.rect(page, x, y, 10, 20)
+        end)
+        |> PDF.add_page()
+
+      assert doc.cursor == top
+      pdf = PDF.render(doc)
+      assert pages(pdf) == 3
+      assert count(pdf, "/Subtype /Form") == 1
+      assert count(pdf, " Do\n") == 3
+      assert_received {^key, 10, ^y}
+      refute_received {^key, _, _}
+    end
+  end
+
+  test "page regions require valid drawing callbacks and space for body content" do
+    noop = fn page, _, _ -> page end
+
+    for key <- [:header, :footer], invalid <- [{0, noop}, {-1, noop}, {20, & &1}, :invalid] do
+      assert_raise ArgumentError, fn -> PDF.new([{key, invalid}]) end
+    end
+
+    assert_raise ArgumentError, ~r/body height/, fn ->
+      PDF.new(size: {100, 100}, margin: 20, header: {30, noop}, footer: {30, noop})
+    end
+
+    assert_raise ArgumentError, ~r/positioned drawing/, fn ->
+      PDF.new(footer: {20, fn page, _, _ -> PDF.add_page(page) end}) |> PDF.render()
+    end
+  end
+
   test "tall rows continue under repeated headers with no duplicate or missing lines" do
     d = PDF.new(size: {200, 150}, margin: 20, compress: false, page_numbers: true)
     items = Enum.map(1..30, &"entry-#{&1}")

@@ -42,6 +42,24 @@ doc = PDF.flow_block(doc, symbol.modules * 2 + 6, fn page, x, y ->
 end)
 ```
 
+## Repeating page headers and footers
+
+Pass `:header`, `:footer`, or both to `new/1` or `write_stream!/3`. Each takes a height in points and a callback that draws from the top-left corner of the reserved area.
+
+```elixir
+PDF.new(
+  header: {28, fn page, x, y ->
+    PDF.text(page, x, y + 16, "Dispatch register", size: 16, font: :times_bold)
+  end},
+  footer: {18, fn page, x, y ->
+    PDF.text(page, x, y + 10, "Warehouse operations", size: 9)
+  end},
+  page_numbers: true
+)
+```
+
+The header starts at the top margin and the footer ends at the bottom margin. Paragraphs, tables, and flow blocks use the space between them. Built-in page numbers appear below the footer in the bottom margin. Use positioned drawing functions inside each callback. Text coordinates specify a baseline, so add the desired baseline offset to `y`. Each callback runs once during finalization and its drawing is clipped to the reserved rectangle and reused on every page, including explicit blank pages.
+
 ## Large reports
 
 `write_stream!/3` writes completed pages to a temporary file beside the destination, then renames it into place after the callback succeeds. Use a single document pipeline within the callback. Memory use includes the current page, shared resources, page references, and the largest row processed. Page totals are added during finalization.

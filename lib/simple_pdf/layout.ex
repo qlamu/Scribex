@@ -18,13 +18,15 @@ defmodule SimplePDF.Layout do
   def color(_), do: raise(ArgumentError, "expected a color in #RRGGBB format")
 
   def new_page(%{output: nil} = doc),
-    do: %{doc | finished: [doc.ops | doc.finished], ops: [], cursor: doc.top}
+    do: %{doc | finished: [doc.ops | doc.finished], ops: [], cursor: body_top(doc)}
 
   def new_page(doc), do: SimplePDF.Writer.flush_page(doc)
   def op(doc, command), do: %{doc | ops: [command | doc.ops]}
   def width(doc), do: doc.width - 2 * doc.left
-  def remaining(doc), do: doc.height - doc.top - doc.cursor
-  def capacity(doc), do: doc.height - 2 * doc.top
+  def body_top(doc), do: doc.top + elem(doc.header, 0)
+  def body_bottom(doc), do: doc.height - doc.top - elem(doc.footer, 0)
+  def remaining(doc), do: body_bottom(doc) - doc.cursor
+  def capacity(doc), do: body_bottom(doc) - body_top(doc)
 
   def style(doc, opts) do
     font = Keyword.get(opts, :font, :helvetica)
@@ -245,14 +247,18 @@ defmodule SimplePDF.Layout do
     positive!(height, :height)
     if height > capacity(doc), do: raise(ArgumentError, "block is taller than the content area")
     page = ensure_room(doc, height)
-    drawn = draw.(page, page.left, page.cursor)
+    drawn = draw_positioned(page, page.cursor, draw, "flow block")
+    %{drawn | cursor: page.cursor + height}
+  end
+
+  def draw_positioned(page, y, draw, name) do
+    drawn = draw.(page, page.left, y)
 
     unless is_struct(drawn, SimplePDF) and drawn.cursor == page.cursor and
              drawn.finished === page.finished and drawn.output === page.output,
-           do:
-             raise(ArgumentError, "flow block must return the page with only positioned drawing")
+           do: raise(ArgumentError, "#{name} must return the page with only positioned drawing")
 
-    %{drawn | cursor: page.cursor + height}
+    drawn
   end
 
   defp draw_header(doc, t),
