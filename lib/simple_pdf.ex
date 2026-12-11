@@ -37,6 +37,8 @@ defmodule SimplePDF do
 
   @opaque t :: %__MODULE__{}
   @type source :: t() | String.t()
+  @type span ::
+          String.t() | {String.t(), [font: atom(), color: String.t() | {byte(), byte(), byte()}]}
   @type path_command ::
           {:move_to, number(), number()}
           | {:line_to, number(), number()}
@@ -158,8 +160,17 @@ defmodule SimplePDF do
   def flow_block(doc, height, draw) when is_function(draw, 3),
     do: Layout.flow_block(doc, height, draw)
 
-  @doc "Flow text with :font, :size, :leading, :color, :width and :align (:left, :right or :center). A form feed forces a new page."
-  def paragraph(doc, text, opts \\ []) when is_binary(text) do
+  @doc """
+  Flow a string or a list of inline spans as one paragraph. Spans are strings or
+  `{text, options}` pairs with optional `:font` and `:color` overrides. Each span
+  inherits the paragraph style. An entire grapheme uses the style of its start.
+
+  Set `:size`, `:leading`, `:width` and `:align` on the paragraph. Alignment
+  applies to each complete line. A newline starts a line and a form feed forces
+  a new page.
+  """
+  @spec paragraph(t(), String.t() | [span()], keyword()) :: t()
+  def paragraph(doc, text, opts \\ []) when is_binary(text) or is_list(text) do
     Layout.paragraph(doc, text, Keyword.validate!(opts, [:width | @style_keys]))
   end
 

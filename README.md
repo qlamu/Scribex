@@ -34,6 +34,22 @@ The original `PDF.render(text)` and `PDF.write!(path, text)` APIs produce A4 tex
 - PNGs can be grayscale, RGB, or indexed, including Adam7-interlaced images. Alpha channels, palette transparency, and transparent color keys blend against the underlying page. The writer compares color keys at the source precision and scales 16-bit samples to 8 bits for PDF 1.4. Animated PNGs use the default image. JPEGs retain their original 8-bit grayscale or RGB data.
 - `add_page/1` forces a page break. `new/1` accepts `:a4`, `:a4_landscape`, `:letter`, or a custom `{width, height}` under `:size`. Margins may be a number or a `{horizontal, vertical}` pair. Optional page numbers appear in the bottom margin.
 
+### Inline paragraph styles
+
+Pass a list of strings and `{text, options}` spans to mix fonts and colors within a paragraph. Each span inherits the paragraph defaults and can override `:font`, `:color`, or both. Registered TrueType fonts work here too.
+
+```elixir
+PDF.paragraph(doc, [
+  "Balance due: ",
+  {"€125.00", font: :helvetica_bold, color: "#15574F"},
+  " by Friday."
+], size: 12, width: 240)
+```
+
+Words wrap across span boundaries using each font’s metrics. Size, leading, and alignment apply to the whole paragraph. Newlines and form feeds work as they do in a plain string.
+
+### Positioned graphics
+
 Draw a dashed circle around a filled triangle with two vector operations.
 
 ```elixir

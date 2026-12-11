@@ -1,6 +1,6 @@
 defmodule SimplePDF.Layout do
   @moduledoc false
-  alias SimplePDF.Font
+  alias SimplePDF.{Font, InlineText}
 
   def number(n) when is_integer(n), do: Integer.to_string(n)
   def number(n) when is_float(n), do: :erlang.float_to_binary(n, [:compact, decimals: 5])
@@ -62,10 +62,12 @@ defmodule SimplePDF.Layout do
 
     text
     |> Font.lines()
-    |> Enum.flat_map(fn line ->
-      [first | rest] = wrap(Font.glyphs(line, style.font), max_units, [], 0, nil)
-      [first | trim_blank_continuations(rest)]
-    end)
+    |> Enum.flat_map(fn line -> wrap_line(Font.glyphs(line, style.font), max_units) end)
+  end
+
+  defp wrap_line(glyphs, max_units) do
+    [first | rest] = wrap(glyphs, max_units, [], 0, nil)
+    [first | trim_blank_continuations(rest)]
   end
 
   # A soft wrap can leave ordinary spaces beyond the last visible glyph.
@@ -115,12 +117,7 @@ defmodule SimplePDF.Layout do
     {tag, state} = Map.get_lazy(doc.used, key, fn -> {"F#{map_size(doc.used) + 1}", %{}} end)
     {bytes, state} = Font.encode(glyphs, style.font, state)
 
-    x =
-      case style.align do
-        :left -> x
-        :right -> x + box - advance(glyphs, style.size)
-        :center -> x + (box - advance(glyphs, style.size)) / 2
-      end
+    x = aligned_x(x, box, glyphs, style)
 
     command = [
       "q ",
@@ -148,17 +145,67 @@ defmodule SimplePDF.Layout do
     if box > width(doc) or style.leading > capacity(doc),
       do: raise(ArgumentError, "paragraph does not fit the page")
 
-    [first | rest] = String.split(text, "\f")
+    text
+    |> paragraph_lines(box, style, doc, opts)
+    |> Enum.reduce(doc, fn
+      :page_break, page ->
+        new_page(page)
 
-    section = fn section, page ->
-      Enum.reduce(lines(section, box, style), page, fn glyphs, d ->
-        d = if remaining(d) + 1.0e-8 < style.leading, do: new_page(d), else: d
-        d = draw(d, glyphs, style, d.left, d.cursor + style.size, box)
-        %{d | cursor: d.cursor + style.leading}
+      glyphs, page ->
+        page = ensure_room(page, style.leading)
+        page = draw_paragraph_line(page, glyphs, style, box)
+        %{page | cursor: page.cursor + style.leading}
+    end)
+  end
+
+  defp paragraph_lines(text, box, style, _, _) when is_binary(text) do
+    text
+    |> String.splitter("\f")
+    |> Stream.map(&lines(&1, box, style))
+    |> Stream.intersperse([:page_break])
+    |> Stream.concat()
+  end
+
+  defp paragraph_lines(spans, box, base, doc, opts) do
+    max_units = box * 1000 / base.size
+
+    spans
+    |> InlineText.logical_lines(fn
+      [] -> base
+      overrides -> style(doc, Keyword.merge(opts, overrides))
+    end)
+    |> Stream.flat_map(fn {glyphs, ending} ->
+      lines = wrap_line(glyphs, max_units)
+      if ending == :page, do: lines ++ [:page_break], else: lines
+    end)
+  end
+
+  defp aligned_x(x, _, _, %{align: :left}), do: x
+
+  defp aligned_x(x, box, glyphs, %{align: :right, size: size}),
+    do: x + box - advance(glyphs, size)
+
+  defp aligned_x(x, box, glyphs, %{align: :center, size: size}),
+    do: x + (box - advance(glyphs, size)) / 2
+
+  defp draw_paragraph_line(doc, [{_, {_, _}, _} | _] = line, style, box) do
+    x = aligned_x(doc.left, box, line, style)
+    baseline = doc.cursor + style.size
+
+    {doc, _} =
+      line
+      |> Enum.chunk_by(fn {_, {style, _}, _} -> style end)
+      |> Enum.reduce({doc, x}, fn [{_, {run_style, _}, _} | _] = run, {page, x} ->
+        glyphs = Enum.map(run, fn {cp, {_, id}, w} -> {cp, id, w} end)
+        page = draw(page, glyphs, %{run_style | align: :left}, x, baseline, 0)
+        {page, x + advance(glyphs, style.size)}
       end)
-    end
 
-    Enum.reduce(rest, section.(first, doc), fn text, d -> section.(text, new_page(d)) end)
+    doc
+  end
+
+  defp draw_paragraph_line(doc, line, style, box) do
+    draw(doc, line, style, doc.left, doc.cursor + style.size, box)
   end
 
   def table(doc, columns, rows, opts) do
