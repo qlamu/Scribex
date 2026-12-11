@@ -351,6 +351,23 @@ defmodule SimplePDF.Layout do
 
   def polygon_path(_, _), do: raise(ArgumentError, "polygon needs at least three {x, y} points")
 
+  def path(doc, [{:move_to, _, _} | _] = commands) when length(commands) > 0,
+    do: Enum.map(commands, &path_command(doc, &1))
+
+  def path(_, _),
+    do: raise(ArgumentError, "path must be a command list starting with {:move_to, x, y}")
+
+  defp path_command(doc, {:move_to, x, y}), do: [point(doc, {x, y}), "m "]
+  defp path_command(doc, {:line_to, x, y}), do: [point(doc, {x, y}), "l "]
+
+  defp path_command(doc, {:curve_to, cx1, cy1, cx2, cy2, x, y}),
+    do: cubic(doc, {cx1, cy1}, {cx2, cy2}, {x, y})
+
+  defp path_command(_, :close), do: "h "
+
+  defp path_command(_, command),
+    do: raise(ArgumentError, "invalid path command: #{inspect(command)}")
+
   defp point(doc, {x, y}) when is_number(x) and is_number(y),
     do: [number(x), " ", number(doc.height - y), " "]
 

@@ -33,6 +33,39 @@ defmodule SimplePDF.DrawingTest do
     assert render.({3, 87, 255}) == render.("#0357Ff")
   end
 
+  test "paths keep independent subpaths in one styled drawing operation" do
+    doc = PDF.new(size: {120, 80}, margin: 10, compress: false)
+
+    commands = [
+      {:move_to, 10, 20},
+      {:line_to, 23.5, 40},
+      {:move_to, 50, 20},
+      {:curve_to, 52, 4, 76, 8, 80, 20},
+      :close
+    ]
+
+    drawn = PDF.path(doc, commands, stroke: {0, 0, 0}, line_width: 2, dash: {4, 2})
+    assert drawn.cursor == doc.cursor
+
+    assert PDF.render(drawn) =~
+             "2 w [4 2] 0 d 10 60 m 23.5 40 l 50 60 m 52 76 76 72 80 60 c h S Q"
+  end
+
+  test "paths reject missing starting points, invalid commands and nonnumeric coordinates" do
+    for commands <- [
+          [],
+          [:close],
+          [{:line_to, 1, 2}],
+          [{:curve_to, 0, 0, 1, 1, 2, 2}],
+          [{:move_to, 1, :bad}],
+          [{:move_to, 0, 0}, {:line_to, 1}],
+          [{:move_to, 0, 0}, {:curve_to, 0, 1, 2, :bad, 3, 4}],
+          [{:move_to, 0, 0}, "S"]
+        ] do
+      assert_raise ArgumentError, fn -> PDF.path(PDF.new(), commands) end
+    end
+  end
+
   test "rejects invalid vertices, radii, dash lengths and color channels" do
     doc = PDF.new()
 
@@ -55,8 +88,8 @@ defmodule SimplePDF.DrawingTest do
 
   @tag :reader
   @tag :tmp_dir
-  test "both writers render the shape interiors, outlines and dash gaps", %{tmp_dir: dir} do
-    opts = [size: {100, 80}, margin: 0]
+  test "both writers render identical pixels for paths and shape primitives", %{tmp_dir: dir} do
+    opts = [size: {100, 130}, margin: 0]
 
     build = fn doc ->
       doc
@@ -64,28 +97,47 @@ defmodule SimplePDF.DrawingTest do
       |> PDF.polygon([{45, 10}, {85, 10}, {45, 44}], fill: {0, 255, 0})
       |> PDF.line(10, 55, 90, 55, color: "#000000", width: 4, dash: {8, 4})
       |> PDF.line(10, 65, 90, 65, color: "#000000", width: 4)
+      |> PDF.path([{:move_to, 10, 110}, {:line_to, 25, 85}, {:line_to, 40, 110}],
+        stroke: "#000000",
+        line_width: 4
+      )
+      |> PDF.path([{:move_to, 52, 115}, {:curve_to, 52, 75, 92, 75, 92, 115}, :close],
+        fill: "#00FF00",
+        stroke: "#0000FF",
+        line_width: 4
+      )
     end
 
-    for mode <- [:buffered, :stream] do
-      path = Path.join(dir, "#{mode}.pdf")
+    [buffered, streamed] =
+      for mode <- [:buffered, :stream] do
+        path = Path.join(dir, "#{mode}.pdf")
 
-      case mode do
-        :buffered -> PDF.write!(path, build.(PDF.new(opts)))
-        :stream -> PDF.write_stream!(path, opts, build)
+        case mode do
+          :buffered -> PDF.write!(path, build.(PDF.new(opts)))
+          :stream -> PDF.write_stream!(path, opts, build)
+        end
+
+        {raster, 0} = System.cmd("pdftoppm", ["-r", "72", "-singlefile", path])
+        <<"P6\n100 130\n255\n", pixels::binary>> = raster
+        pixels
       end
 
-      {raster, 0} = System.cmd("pdftoppm", ["-r", "72", "-singlefile", path])
-      <<"P6\n100 80\n255\n", pixels::binary>> = raster
-      pixel = fn x, y -> binary_part(pixels, 3 * (100 * y + x), 3) end
-      assert pixel.(20, 20) == <<255, 0, 0>>
-      assert pixel.(20, 8) == <<0, 0, 255>>
-      assert pixel.(8, 8) == <<255, 255, 255>>
-      assert pixel.(50, 20) == <<0, 255, 0>>
-      assert pixel.(80, 38) == <<255, 255, 255>>
-      assert pixel.(13, 55) == <<0, 0, 0>>
-      assert pixel.(19, 55) == <<255, 255, 255>>
-      assert pixel.(24, 55) == <<0, 0, 0>>
-      assert pixel.(19, 65) == <<0, 0, 0>>
-    end
+    assert buffered == streamed
+    pixel = fn x, y -> binary_part(buffered, 3 * (100 * y + x), 3) end
+    assert pixel.(20, 20) == <<255, 0, 0>>
+    assert pixel.(20, 8) == <<0, 0, 255>>
+    assert pixel.(8, 8) == <<255, 255, 255>>
+    assert pixel.(50, 20) == <<0, 255, 0>>
+    assert pixel.(80, 38) == <<255, 255, 255>>
+    assert pixel.(13, 55) == <<0, 0, 0>>
+    assert pixel.(19, 55) == <<255, 255, 255>>
+    assert pixel.(24, 55) == <<0, 0, 0>>
+    assert pixel.(19, 65) == <<0, 0, 0>>
+    assert pixel.(25, 86) == <<0, 0, 0>>
+    assert pixel.(25, 110) == <<255, 255, 255>>
+    assert pixel.(72, 85) == <<0, 0, 255>>
+    assert pixel.(72, 102) == <<0, 255, 0>>
+    assert pixel.(72, 115) == <<0, 0, 255>>
+    assert pixel.(54, 86) == <<255, 255, 255>>
   end
 end

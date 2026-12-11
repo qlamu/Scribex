@@ -37,6 +37,11 @@ defmodule SimplePDF do
 
   @opaque t :: %__MODULE__{}
   @type source :: t() | String.t()
+  @type path_command ::
+          {:move_to, number(), number()}
+          | {:line_to, number(), number()}
+          | {:curve_to, number(), number(), number(), number(), number(), number()}
+          | :close
   @style_keys [:font, :size, :leading, :color, :align]
 
   @doc """
@@ -210,6 +215,23 @@ defmodule SimplePDF do
   @spec polygon(t(), [{number(), number()}], keyword()) :: t()
   def polygon(doc, vertices, opts \\ []) do
     paint_shape(doc, Layout.polygon_path(doc, vertices), opts)
+  end
+
+  @doc """
+  Draw a vector path in points from the top left. Start with `{:move_to, x, y}`,
+  then use `{:line_to, x, y}` or `{:curve_to, cx1, cy1, cx2, cy2, x, y}`.
+  A cubic curve takes two control points followed by its endpoint.
+
+  Another move starts a separate subpath. `:close` joins the current subpath
+  back to its starting point. Filling implicitly closes open subpaths for the
+  fill operation. Use `:close` to stroke the closing edge as well.
+
+  Accepts the same `:fill`, `:stroke`, `:line_width` and `:dash` options as
+  `rect/6`. The default is a solid stroke. Drawing leaves the flow cursor in place.
+  """
+  @spec path(t(), [path_command(), ...], keyword()) :: t()
+  def path(doc, commands, opts \\ []) do
+    paint_shape(doc, Layout.path(doc, commands), opts)
   end
 
   defp paint_shape(doc, path, opts) do

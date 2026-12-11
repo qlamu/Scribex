@@ -53,6 +53,21 @@ doc = PDF.flow_block(doc, symbol.modules * 2 + 6, fn page, x, y ->
 end)
 ```
 
+### Custom vector paths
+
+`path/3` takes an ordered list of commands and the same drawing options as `polygon/3`. Coordinates are absolute points from the top left. An open stroke works for a line chart. To draw a filled shape with a curved edge, give `:curve_to` its two control points and endpoint, then use `:close` to stroke the edge back to the start.
+
+```elixir
+doc =
+  PDF.new()
+  |> PDF.path([{:move_to, 40, 90}, {:line_to, 64, 54}, {:line_to, 90, 72}],
+    stroke: "#15574F", line_width: 2)
+  |> PDF.path([{:move_to, 110, 90}, {:curve_to, 110, 42, 170, 42, 170, 90}, :close],
+    fill: "#DAEDE9", stroke: "#15574F")
+```
+
+Use another `:move_to` to start a separate subpath within the same drawing operation.
+
 ## Repeating page headers and footers
 
 Pass `:header`, `:footer`, or both to `new/1` or `write_stream!/3`. Each takes a height in points and a callback that draws from the top-left corner of the reserved area.
