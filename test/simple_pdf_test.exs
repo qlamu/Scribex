@@ -39,6 +39,47 @@ defmodule SimplePDFTest do
     assert_raise ArgumentError, ~r/U\+1F680/, fn -> PDF.render("🚀") end
   end
 
+  test "trailing spaces at the wrap boundary do not consume a page, explicit newlines do" do
+    render = fn text ->
+      PDF.new(size: {32, 30}, margin: 10, compress: false)
+      |> PDF.paragraph(text, font: :courier, size: 10, leading: 10)
+      |> PDF.render()
+    end
+
+    for spaces <- [" ", "     ", "\t"], do: assert(render.("AB" <> spaces) == render.("AB"))
+    assert pages(render.("AB \n")) == 2
+    assert pages(render.("AB\n\n")) == 3
+    assert pages(render.("AB CD")) == 2
+  end
+
+  test "flow blocks reserve exactly their height on the current or next page" do
+    doc = PDF.new(size: {160, 100}, margin: 10, compress: false)
+    doc = PDF.table(doc, [{"ID", 80}], [["42"]], size: 10, leading: 10, padding: 2)
+
+    draw = fn page, x, y ->
+      send(self(), {:position, x, y})
+      PDF.rect(page, x, y, 15, 20, fill: "#111111")
+    end
+
+    exact = PDF.flow_block(doc, 52, draw)
+    assert_received {:position, 10, 38}
+    assert pages(PDF.render(exact)) == 1
+    assert pages(exact |> PDF.paragraph("next") |> PDF.render()) == 2
+
+    moved = PDF.flow_block(doc, 53, draw)
+    assert_received {:position, 10, 10}
+    assert pages(PDF.render(moved)) == 2
+    assert PDF.render(moved) =~ "10 70 15 20 re f"
+    assert moved.cursor == 63
+    assert_raise ArgumentError, fn -> PDF.flow_block(doc, 81, draw) end
+    assert_raise ArgumentError, fn -> PDF.flow_block(doc, 0, draw) end
+    refute_received {:position, _, _}
+
+    assert_raise ArgumentError, fn ->
+      PDF.flow_block(doc, 20, fn d, _, _ -> PDF.add_page(d) end)
+    end
+  end
+
   test "tall rows continue under repeated headers with no duplicate or missing lines" do
     d = PDF.new(size: {200, 150}, margin: 20, compress: false, page_numbers: true)
     items = Enum.map(1..30, &"entry-#{&1}")
@@ -97,16 +138,29 @@ defmodule SimplePDFTest do
     assert count(pdf, "/Subtype /Type1") == 1
   end
 
-  test "classic xref offsets point to every object in both compression modes" do
-    for compress <- [false, true] do
-      d =
-        PDF.new(compress: compress)
-        |> PDF.paragraph("Page one")
-        |> PDF.add_page()
-        |> PDF.paragraph("Page two")
+  @tag :tmp_dir
+  test "classic xref offsets point to every object in both writers and compression modes", %{
+    tmp_dir: dir
+  } do
+    build = fn doc ->
+      doc |> PDF.paragraph("Page one") |> PDF.add_page() |> PDF.paragraph("Page two")
+    end
 
-      pdf = PDF.render(d)
-      assert pdf == IO.iodata_to_binary(PDF.to_iodata(d))
+    for compress <- [false, true], writer <- [:buffered, :stream] do
+      pdf =
+        case writer do
+          :buffered ->
+            d = build.(PDF.new(compress: compress))
+            pdf = PDF.render(d)
+            assert pdf == IO.iodata_to_binary(PDF.to_iodata(d))
+            pdf
+
+          :stream ->
+            path = Path.join(dir, "stream.pdf")
+            assert :ok == PDF.write_stream!(path, [compress: compress], build)
+            File.read!(path)
+        end
+
       [_, offset] = Regex.run(~r/startxref\n(\d+)\n%%EOF/, pdf)
       offset = String.to_integer(offset)
 
@@ -123,6 +177,31 @@ defmodule SimplePDFTest do
 
       assert pdf =~ "/FlateDecode" == compress
     end
+  end
+
+  @tag :tmp_dir
+  test "a failed stream keeps the destination intact and cleans up the temporary file", %{
+    tmp_dir: dir
+  } do
+    path = Path.join(dir, "report.pdf")
+    File.write!(path, "original")
+
+    assert_raise RuntimeError, "interrupted", fn ->
+      PDF.write_stream!(path, fn doc ->
+        PDF.add_page(doc)
+        raise "interrupted"
+      end)
+    end
+
+    assert_raise ArgumentError, ~r/reused/, fn ->
+      PDF.write_stream!(path, fn doc ->
+        PDF.add_page(doc)
+        doc
+      end)
+    end
+
+    assert File.read!(path) == "original"
+    assert File.ls!(dir) == ["report.pdf"]
   end
 
   test "static TrueType with cmap 4 or 12 measures, embeds once and preserves aliases" do

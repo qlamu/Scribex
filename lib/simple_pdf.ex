@@ -23,6 +23,7 @@ defmodule SimplePDF do
             top: 48,
             cursor: 48,
             finished: [],
+            output: nil,
             ops: [],
             fonts: %{},
             images: %{},
@@ -105,6 +106,16 @@ defmodule SimplePDF do
 
   @doc "Start another page with the document's page size and margins."
   def add_page(doc), do: Layout.new_page(doc)
+
+  @doc """
+  Reserve a block of the given height, starting a fresh page if necessary.
+  The callback receives the document and the top-left coordinates in points.
+  Return the document after using positioned drawing functions inside the block.
+  The next flow element starts immediately below the reserved area.
+  """
+  @spec flow_block(t(), number(), (t(), number(), number() -> t())) :: t()
+  def flow_block(doc, height, draw) when is_function(draw, 3),
+    do: Layout.flow_block(doc, height, draw)
 
   @doc "Flow text with :font, :size, :leading, :color, :width and :align (:left, :right or :center). A form feed forces a new page."
   def paragraph(doc, text, opts \\ []) when is_binary(text) do
@@ -246,7 +257,10 @@ defmodule SimplePDF do
 
   @doc "Build the complete PDF as iodata, suitable for IO.binwrite/2."
   @spec to_iodata(source()) :: iodata()
-  def to_iodata(%__MODULE__{} = doc), do: Writer.document(doc)
+  def to_iodata(%__MODULE__{output: nil} = doc), do: Writer.document(doc)
+
+  def to_iodata(%__MODULE__{}),
+    do: raise(ArgumentError, "streaming documents are finalized by write_stream!/3")
 
   def to_iodata(text) when is_binary(text) do
     # Keep the original text API's 75 columns, 50 lines and baseline at 785 pt.
@@ -262,4 +276,14 @@ defmodule SimplePDF do
   @doc "Write the PDF. Raises File.Error on a filesystem error."
   @spec write!(Path.t(), source()) :: :ok
   def write!(path, source), do: File.write!(path, to_iodata(source))
+
+  @doc """
+  Build a PDF directly to a file, flushing completed pages during layout.
+  Accepts the same options as `new/1`. Build and return one document pipeline
+  inside the callback, in the calling process. Once a page is flushed, continue
+  from the returned document. The destination is replaced after successful completion.
+  """
+  @spec write_stream!(Path.t(), keyword(), (t() -> t())) :: :ok
+  def write_stream!(path, opts \\ [], build) when is_function(build, 1),
+    do: Writer.write_stream!(path, new(opts), build)
 end

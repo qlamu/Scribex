@@ -17,7 +17,10 @@ defmodule SimplePDF.Layout do
 
   def color(_), do: raise(ArgumentError, "expected a color in #RRGGBB format")
 
-  def new_page(doc), do: %{doc | finished: [doc.ops | doc.finished], ops: [], cursor: doc.top}
+  def new_page(%{output: nil} = doc),
+    do: %{doc | finished: [doc.ops | doc.finished], ops: [], cursor: doc.top}
+
+  def new_page(doc), do: SimplePDF.Writer.flush_page(doc)
   def op(doc, command), do: %{doc | ops: [command | doc.ops]}
   def width(doc), do: doc.width - 2 * doc.left
   def remaining(doc), do: doc.height - doc.top - doc.cursor
@@ -54,8 +57,20 @@ defmodule SimplePDF.Layout do
     text
     |> Font.lines()
     |> Enum.flat_map(fn line ->
-      wrap(Font.glyphs(line, style.font), max_units, [], 0, nil)
+      [first | rest] = wrap(Font.glyphs(line, style.font), max_units, [], 0, nil)
+      [first | trim_blank_continuations(rest)]
     end)
+  end
+
+  # A soft wrap can leave ordinary spaces beyond the last visible glyph.
+  # Keep the first line so an explicit newline still consumes vertical space.
+  defp trim_blank_continuations([]), do: []
+
+  defp trim_blank_continuations(lines) do
+    lines
+    |> Enum.reverse()
+    |> Enum.drop_while(fn line -> Enum.all?(line, fn {cp, _, _} -> cp == 32 end) end)
+    |> Enum.reverse()
   end
 
   # A break remembers the line and input suffix at the last ordinary space.
@@ -225,6 +240,20 @@ defmodule SimplePDF.Layout do
 
   defp ensure_room(doc, height),
     do: if(remaining(doc) + 1.0e-8 < height, do: new_page(doc), else: doc)
+
+  def flow_block(doc, height, draw) do
+    positive!(height, :height)
+    if height > capacity(doc), do: raise(ArgumentError, "block is taller than the content area")
+    page = ensure_room(doc, height)
+    drawn = draw.(page, page.left, page.cursor)
+
+    unless is_struct(drawn, SimplePDF) and drawn.cursor == page.cursor and
+             drawn.finished === page.finished and drawn.output === page.output,
+           do:
+             raise(ArgumentError, "flow block must return the page with only positioned drawing")
+
+    %{drawn | cursor: page.cursor + height}
+  end
 
   defp draw_header(doc, t),
     do: draw_row(doc, t.labels.columns, t.header_height, t.header, t, t.header_color)

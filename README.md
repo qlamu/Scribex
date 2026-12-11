@@ -4,7 +4,7 @@ Generate PDF 1.4 documents directly in Elixir. The library uses Elixir 1.15+ and
 
 ## Getting started
 
-In another Mix project, add `{:simple_pdf, path: "/path/to/utils/simple_pdf"}` to `deps/0`. From this repository you can also load the original entry point with `iex -r utils/simple_pdf.ex`.
+From the repository root, run `iex -S mix` and paste the example below. To use the library from another Mix project, add `{:simple_pdf, path: "/path/to/expdf"}` to its dependencies, replacing the path with the directory containing this repository’s `mix.exs`.
 
 ```elixir
 alias SimplePDF, as: PDF
@@ -31,6 +31,30 @@ The original `PDF.render(text)` and `PDF.write!(path, text)` APIs produce A4 tex
 - `text/5`, `line/6`, `rect/6` and `image/5` draw at absolute coordinates measured in points from the top left. Text uses a baseline. Images and rectangles use their top edge. Use `measure/3` to obtain the exact advance used for text placement.
 - `image(doc, x, y, jpeg_bytes, width)` embeds an 8-bit grayscale or RGB JPEG at its original aspect ratio. Reusing the same bytes across pages stores one image. Supply pixels in display orientation.
 - `add_page/1` forces a page break. `new/1` accepts `:a4`, `:a4_landscape`, `:letter`, or a custom `{width, height}` under `:size`. Margins may be a number or a `{horizontal, vertical}` pair. Optional page numbers appear in the bottom margin.
+
+Use `flow_block/3` after a paragraph or table to reserve space for positioned graphics. The callback receives the top-left corner, on a fresh page if the block needs one. Include any desired spacing in the height.
+
+```elixir
+symbol = SimplePDF.QRCode.encode!("EXP-00123456")
+
+doc = PDF.flow_block(doc, symbol.modules * 2 + 6, fn page, x, y ->
+  PDF.qr_code(page, x, y, symbol, module_size: 2)
+end)
+```
+
+## Large reports
+
+`write_stream!/3` writes completed pages to a temporary file beside the destination, then renames it into place after the callback succeeds. Use a single document pipeline within the callback. Memory use includes the current page, shared resources, page references, and the largest row processed. Page totals are added during finalization.
+
+```elixir
+rows = Stream.map(1..10_000, fn n -> ["EXP-#{n}", n] end)
+
+PDF.write_stream!("shipments.pdf", [page_numbers: true], fn doc ->
+  PDF.table(doc, [{"Shipment", 200}, {"Units", 80, :right}], rows)
+end)
+```
+
+To compare peak resident memory, run `mix compile` first, then time `mix run bench/large_table.exs buffered /tmp/report.pdf 10000` and repeat with `stream`. Use `/usr/bin/time -l` on macOS or `/usr/bin/time -v` on Linux.
 
 ## Vector Code 128 barcodes
 
@@ -78,3 +102,5 @@ The writer reads Unicode cmap formats 4 and 12 and horizontal advances, embeds u
 ## Run the example and tests
 
 From this package directory, run `mix run examples/dispatch.exs /tmp/dispatch.pdf` to generate the two-page dispatch register. Run `mix test` for the regression suite. The small test fonts contain original geometric shapes covering Unicode aliases and BMP/non-BMP mapping.
+
+CI also runs `mix test --include reader` with Python 3 and `pypdf` installed. This checks text extraction and page totals in PDFs produced by both writers.

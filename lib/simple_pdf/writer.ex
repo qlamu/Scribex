@@ -7,10 +7,28 @@ defmodule SimplePDF.Writer do
   def document(doc) do
     {pages, used} = pages(doc)
 
+    {resources, images, objects} = resources(doc, used, {4, []})
+
+    {kids, {_next, reversed}} =
+      pages
+      |> Enum.map_reduce(objects, fn ops, objects ->
+        {stream_id, objects} = add(objects, stream(Enum.reverse(ops), doc.compress))
+
+        {page_id, objects} =
+          add(objects, page_object(ref(stream_id)))
+
+        {[ref(page_id), " "], objects}
+      end)
+
+    roots = roots(doc, kids, resources, images)
+    [@header, serialize_tail(roots, Enum.reverse(reversed), [], byte_size(@header))]
+  end
+
+  defp resources(doc, used, objects) do
     {resources, objects} =
       used
       |> Enum.sort_by(fn {_, {tag, _}} -> tag end)
-      |> Enum.map_reduce({4, []}, fn {key, {tag, used}}, objects ->
+      |> Enum.map_reduce(objects, fn {key, {tag, used}}, objects ->
         {id, objects} = font(Font.lookup!(doc, key), used, doc.compress, objects)
         {["/", tag, " ", ref(id), " "], objects}
       end)
@@ -33,17 +51,13 @@ defmodule SimplePDF.Writer do
         {["/", image.tag, " ", ref(id), " "], objects}
       end)
 
-    {kids, {next, reversed}} =
-      pages
-      |> Enum.map_reduce(objects, fn ops, objects ->
-        {stream_id, objects} = add(objects, stream(Enum.reverse(ops), doc.compress))
+    {resources, images, objects}
+  end
 
-        {page_id, objects} =
-          add(objects, ["<< /Type /Page /Parent 2 0 R /Contents ", ref(stream_id), " >>"])
+  defp page_object(contents),
+    do: ["<< /Type /Page /Parent 2 0 R /Contents ", contents, " >>"]
 
-        {[ref(page_id), " "], objects}
-      end)
-
+  defp roots(doc, kids, resources, images) do
     tree = [
       "<< /Type /Pages /Count ",
       int(length(kids)),
@@ -65,13 +79,11 @@ defmodule SimplePDF.Writer do
         ["/", Atom.to_string(key), " <", utf16_hex(value, true), "> "]
       end)
 
-    objects = [
+    [
       "<< /Type /Catalog /Pages 2 0 R >>",
       tree,
-      ["<< ", metadata, " >>"] | Enum.reverse(reversed)
+      ["<< ", metadata, " >>"]
     ]
-
-    serialize(objects, next)
   end
 
   defp pages(doc) do
@@ -79,27 +91,98 @@ defmodule SimplePDF.Writer do
 
     if doc.page_numbers do
       total = length(pages)
-      style = Layout.style(doc, font: :helvetica, size: 9, align: :right, color: "#526473")
 
       pages
       |> Enum.with_index(1)
       |> Enum.map_reduce(doc.used, fn {ops, index}, used ->
-        glyphs = Font.glyphs("#{index} / #{total}", style.font)
-
-        page =
-          Layout.draw(
-            %{doc | ops: ops, used: used},
-            glyphs,
-            style,
-            doc.width - doc.left,
-            doc.height - doc.top / 2 + 3,
-            0
-          )
-
+        page = number_page(%{doc | ops: ops, used: used}, index, total)
         {page.ops, page.used}
       end)
     else
       {pages, doc.used}
+    end
+  end
+
+  defp number_page(doc, index, total) do
+    style = Layout.style(doc, font: :helvetica, size: 9, align: :right, color: "#526473")
+    glyphs = Font.glyphs("#{index} / #{total}", style.font)
+    Layout.draw(doc, glyphs, style, doc.width - doc.left, doc.height - doc.top / 2 + 3, 0)
+  end
+
+  # Page streams occupy consecutive object IDs from 4. The catalog, page tree,
+  # and metadata have reserved IDs 1..3 and can be emitted at the end.
+  def write_stream!(path, doc, build) do
+    temp = Path.join(Path.dirname(path), ".simple_pdf-#{Base.url_encode64(:rand.bytes(16))}.tmp")
+    io = File.open!(temp, [:write, :exclusive, :raw, :binary])
+
+    try do
+      try do
+        write_bytes!(io, @header, temp)
+        output = %{io: io, path: temp, next: 4, offset: byte_size(@header)}
+
+        case build.(%{doc | output: output}) do
+          %SimplePDF{output: %{io: ^io}} = built ->
+            finish_stream(flush_page(built))
+
+          _ ->
+            raise ArgumentError, "stream builder must return the supplied document pipeline"
+        end
+      after
+        case File.close(io) do
+          :ok -> :ok
+          {:error, reason} -> raise File.Error, reason: reason, action: "close", path: temp
+        end
+      end
+
+      File.rename!(temp, path)
+    after
+      File.rm(temp)
+    end
+  end
+
+  def flush_page(%{output: out} = doc) do
+    case :file.position(out.io, :cur) do
+      {:ok, offset} when offset == out.offset -> :ok
+      {:ok, _} -> raise ArgumentError, "stream builder reused a document from a completed page"
+      {:error, reason} -> raise File.Error, reason: reason, action: "get position", path: out.path
+    end
+
+    object = indirect(out.next, stream(Enum.reverse(doc.ops), doc.compress))
+    write_bytes!(out.io, object, out.path)
+    output = %{out | next: out.next + 1, offset: out.offset + IO.iodata_length(object)}
+    %{doc | output: output, finished: [out.offset | doc.finished], ops: [], cursor: doc.top}
+  end
+
+  defp finish_stream(%{output: out} = doc) do
+    total = out.next - 4
+
+    {kids, {objects, used}} =
+      Enum.map_reduce(1..total, {{out.next, []}, doc.used}, fn index, {objects, used} ->
+        content = ref(index + 3)
+
+        {contents, objects, used} =
+          if doc.page_numbers do
+            footer = number_page(%{doc | used: used}, index, total)
+            {id, objects} = add(objects, stream(footer.ops, doc.compress))
+            {["[", content, " ", ref(id), "]"], objects, footer.used}
+          else
+            {content, objects, used}
+          end
+
+        {id, objects} = add(objects, page_object(contents))
+        {[ref(id), " "], {objects, used}}
+      end)
+
+    {resources, images, {_next, reversed}} = resources(doc, used, objects)
+    roots = roots(doc, kids, resources, images)
+    tail = serialize_tail(roots, Enum.reverse(reversed), Enum.reverse(doc.finished), out.offset)
+    write_bytes!(out.io, tail, out.path)
+  end
+
+  defp write_bytes!(io, bytes, path) do
+    case :file.write(io, bytes) do
+      :ok -> :ok
+      {:error, reason} -> raise File.Error, reason: reason, action: "write", path: path
     end
   end
 
@@ -211,26 +294,34 @@ defmodule SimplePDF.Writer do
     ]
   end
 
-  defp serialize(objects, count) do
-    {entries, xref_offset} =
-      objects
-      |> Enum.with_index(1)
-      |> Enum.map_reduce(byte_size(@header), fn {data, id}, offset ->
-        obj = [int(id), " 0 obj\n", data, "\nendobj\n"]
+  defp indirect(id, data), do: [int(id), " 0 obj\n", data, "\nendobj\n"]
 
-        {{obj, [String.pad_leading(int(offset), 10, "0"), " 00000 n \n"]},
-         offset + IO.iodata_length(obj)}
+  defp pack(objects, first_id, offset) do
+    {entries, offset} =
+      objects
+      |> Enum.with_index(first_id)
+      |> Enum.map_reduce(offset, fn {data, id}, offset ->
+        object = indirect(id, data)
+        {{object, offset}, offset + IO.iodata_length(object)}
       end)
 
     {body, offsets} = Enum.unzip(entries)
+    {body, offsets, offset}
+  end
+
+  defp serialize_tail(roots, objects, page_offsets, offset) do
+    {root_body, root_offsets, offset} = pack(roots, 1, offset)
+    {body, offsets, xref_offset} = pack(objects, length(page_offsets) + 4, offset)
+    offsets = root_offsets ++ page_offsets ++ offsets
+    count = length(offsets) + 1
 
     [
-      @header,
+      root_body,
       body,
       "xref\n0 ",
       int(count),
       "\n0000000000 65535 f \n",
-      offsets,
+      Enum.map(offsets, fn n -> [String.pad_leading(int(n), 10, "0"), " 00000 n \n"] end),
       "trailer\n<< /Size ",
       int(count),
       " /Root 1 0 R /Info 3 0 R >>\nstartxref\n",
