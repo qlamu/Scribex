@@ -1,0 +1,80 @@
+# SimplePDF
+
+Generate PDF 1.4 documents directly in Elixir. The library uses Elixir 1.15+ and Erlang/OTP, including the built-in zlib compressor. There are no Hex dependencies, native extensions, network calls, or renderer processes.
+
+## Getting started
+
+In another Mix project, add `{:simple_pdf, path: "/path/to/utils/simple_pdf"}` to `deps/0`. From this repository you can also load the original entry point with `iex -r utils/simple_pdf.ex`.
+
+```elixir
+alias SimplePDF, as: PDF
+
+doc =
+  PDF.new(title: "Devis — décembre", author: "Studio", page_numbers: true)
+  |> PDF.paragraph("Devis", font: :times_bold, size: 28, leading: 40)
+  |> PDF.table(
+    [{"Prestation", 290}, {"Montant", 140, :right}],
+    [["Édition", "125,00 €"], ["Impression", "80,00 €"]]
+  )
+
+PDF.write!("devis.pdf", doc)
+```
+
+`PDF.render(doc)` returns a binary suitable for an HTTP response. `PDF.to_iodata(doc)` and `PDF.write!/2` avoid flattening the complete document into an extra binary. The document and its resources are assembled in memory. Rendering is deterministic for the same document. Set `compress: false` for inspectable content streams.
+
+The original `PDF.render(text)` and `PDF.write!(path, text)` APIs produce A4 text in Courier with 75 columns and 50 lines per page. Blank lines, explicit form feeds, accent normalization and four-space tabs are supported.
+
+## Layout and graphics
+
+- `paragraph/3` flows text from the current cursor. Widths come from the selected font’s advance metrics. Options include `:width`, `:size`, `:leading`, `:font`, `:color` and `:align`. Long identifiers split at glyph boundaries. Layout raises if even a single glyph cannot fit.
+- `table/4` accepts a list of columns and an enumerable of rows. A column is `{label, width}` or `{label, width, :right | :center | :left}`. Widths include padding. Headers repeat and cells wrap. A row stays together when it fits on a fresh page. An oversized row continues across as many pages as it needs. Missing and extra cells raise with the row number.
+- `text/5`, `line/6`, `rect/6` and `image/5` draw at absolute coordinates measured in points from the top left. Text uses a baseline. Images and rectangles use their top edge. Use `measure/3` to obtain the exact advance used for text placement.
+- `image(doc, x, y, jpeg_bytes, width)` embeds an 8-bit grayscale or RGB JPEG at its original aspect ratio. Reusing the same bytes across pages stores one image. Supply pixels in display orientation.
+- `add_page/1` forces a page break. `new/1` accepts `:a4`, `:a4_landscape`, `:letter`, or a custom `{width, height}` under `:size`. Margins may be a number or a `{horizontal, vertical}` pair. Optional page numbers appear in the bottom margin.
+
+## Vector Code 128 barcodes
+
+```elixir
+symbol = SimplePDF.Code128.encode!("EXP-00123456")
+doc = SimplePDF.new() |> SimplePDF.code128(48, 60, symbol, module_width: 1.5, height: 44)
+SimplePDF.write!("label.pdf", doc)
+```
+
+You can also pass the ASCII payload directly to `code128/5`. The top-left position includes a white quiet zone of ten modules on each side. Reserve `symbol.modules * module_width` points horizontally and `height` points vertically. The writer fills PDF rectangles and leaves the flow cursor in place.
+
+Encoding accepts nonempty 7-bit ASCII, preserves leading zeros, selects among sets A, B and C, and adds the modulo-103 check character. For a human-readable caption, position regular text below the symbol.
+
+## Vector QR Codes
+
+```elixir
+doc =
+  SimplePDF.new()
+  |> SimplePDF.qr_code(48, 60, "Réception à Lyon", module_size: 3, error_correction: :q)
+
+SimplePDF.write!("qr-label.pdf", doc)
+```
+
+The position is the top-left corner of the white square, including a quiet zone of four modules on each edge. Each module is `module_size` points wide and high (default 3). The writer fills horizontal runs of dark modules with PDF rectangles and keeps the flow cursor in place.
+
+Use `SimplePDF.QRCode.encode!(payload, error_correction: :q)` to precompute a symbol. Its printed side is `symbol.modules * module_size` points. Pass the symbol directly to `qr_code/5` to reuse it across pages.
+
+The encoder selects a numeric, alphanumeric or byte segment, evaluates eight masks, and chooses the smallest Model 2 version that fits that segment. Set `:version` to an integer from 1 to 40 for fixed-size labels. Correction levels are `:l`, `:m` (default), `:q` and `:h`. Non-ASCII UTF-8 text includes its encoding declaration (ECI 26). Binary payloads are preserved byte for byte. An oversized payload raises `ArgumentError`.
+
+## Fonts and Unicode
+
+The twelve built-in faces cover the regular, bold, italic/oblique and bold-italic variants of Helvetica, Courier and Times. They use WinAnsi and need no font files. Titles and author metadata support Unicode independently of the page font.
+
+For a wider character repertoire, pass a trusted, embeddable static TrueType font from your application.
+
+```elixir
+doc =
+  PDF.new()
+  |> PDF.register_font(:body, File.read!("priv/fonts/body.ttf"))
+  |> PDF.paragraph("Athènes · Αθήνα", font: :body)
+```
+
+The writer reads Unicode cmap formats 4 and 12 and horizontal advances, embeds used custom fonts in full, and emits a ToUnicode map for searching and copying text. Missing glyphs raise with their Unicode code point. Text is laid out in logical order with one glyph per NFC-normalized scalar. Scripts requiring contextual shaping or bidirectional layout need a different text-layout engine. Font subsetting, OpenType CFF, collections and variable fonts are outside the current API.
+
+## Run the example and tests
+
+From this package directory, run `mix run examples/dispatch.exs /tmp/dispatch.pdf` to generate the two-page dispatch register. Run `mix test` for the regression suite. The small test fonts contain original geometric shapes covering Unicode aliases and BMP/non-BMP mapping.

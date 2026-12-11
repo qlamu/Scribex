@@ -1,0 +1,315 @@
+defmodule SimplePDF.Layout do
+  @moduledoc false
+  alias SimplePDF.Font
+
+  def number(n) when is_integer(n), do: Integer.to_string(n)
+  def number(n) when is_float(n), do: :erlang.float_to_binary(n, [:compact, decimals: 5])
+
+  def positive!(n, _) when is_number(n) and n > 0, do: n
+  def positive!(n, name), do: raise(ArgumentError, "#{name} must be positive, got #{inspect(n)}")
+
+  def color(<<"#", hex::binary-size(6)>>) do
+    case Base.decode16(hex, case: :mixed) do
+      {:ok, <<r, g, b>>} -> Enum.map_join([r, g, b], " ", &number(&1 / 255))
+      :error -> raise ArgumentError, "invalid RGB color"
+    end
+  end
+
+  def color(_), do: raise(ArgumentError, "expected a color in #RRGGBB format")
+
+  def new_page(doc), do: %{doc | finished: [doc.ops | doc.finished], ops: [], cursor: doc.top}
+  def op(doc, command), do: %{doc | ops: [command | doc.ops]}
+  def width(doc), do: doc.width - 2 * doc.left
+  def remaining(doc), do: doc.height - doc.top - doc.cursor
+  def capacity(doc), do: doc.height - 2 * doc.top
+
+  def style(doc, opts) do
+    font = Keyword.get(opts, :font, :helvetica)
+    size = positive!(Keyword.get(opts, :size, 11), :size)
+    leading = positive!(Keyword.get(opts, :leading, size * 1.4), :leading)
+    if leading < size, do: raise(ArgumentError, "leading must be at least the font size")
+    align = Keyword.get(opts, :align, :left)
+    unless align in [:left, :center, :right], do: raise(ArgumentError, "invalid alignment")
+
+    %{
+      key: font,
+      font: Font.lookup!(doc, font),
+      size: size,
+      leading: leading,
+      color: color(Keyword.get(opts, :color, "#18232C")),
+      align: align
+    }
+  end
+
+  def single_line(text, font) do
+    case Font.lines(text) do
+      [line] -> Font.glyphs(line, font)
+      _ -> raise ArgumentError, "use paragraph/3 for multiline text"
+    end
+  end
+
+  def lines(text, box, style) do
+    max_units = box * 1000 / style.size
+
+    text
+    |> Font.lines()
+    |> Enum.flat_map(fn line ->
+      wrap(Font.glyphs(line, style.font), max_units, [], 0, nil)
+    end)
+  end
+
+  # A break remembers the line and input suffix at the last ordinary space.
+  # NBSP has an advance like any other glyph and is never a preferred break.
+  defp wrap([], _, rev, _, _), do: [Enum.reverse(rev)]
+
+  defp wrap([{cp, _, w} = g | rest] = input, limit, rev, used, break) do
+    cond do
+      used + w <= limit + 1.0e-8 ->
+        next_break = if cp == 32 and rev != [], do: {rev, rest}, else: break
+        wrap(rest, limit, [g | rev], used + w, next_break)
+
+      rev == [] ->
+        raise ArgumentError, "column is narrower than one glyph (U+#{Integer.to_string(cp, 16)})"
+
+      cp == 32 ->
+        [Enum.reverse(rev) | wrap(rest, limit, [], 0, nil)]
+
+      break != nil ->
+        {head, tail} = break
+        [Enum.reverse(head) | wrap(tail, limit, [], 0, nil)]
+
+      true ->
+        [Enum.reverse(rev) | wrap(input, limit, [], 0, nil)]
+    end
+  end
+
+  def advance(glyphs, size),
+    do: Enum.reduce(glyphs, 0, fn {_, _, w}, acc -> acc + w end) * size / 1000
+
+  # x and baseline are in points from the top left.
+  def draw(doc, [], _style, _x, _baseline, _box), do: doc
+
+  def draw(doc, glyphs, style, x, baseline, box) do
+    key = style.key
+    {tag, state} = Map.get_lazy(doc.used, key, fn -> {"F#{map_size(doc.used) + 1}", %{}} end)
+    {bytes, state} = Font.encode(glyphs, style.font, state)
+
+    x =
+      case style.align do
+        :left -> x
+        :right -> x + box - advance(glyphs, style.size)
+        :center -> x + (box - advance(glyphs, style.size)) / 2
+      end
+
+    command = [
+      "q ",
+      style.color,
+      " rg BT /",
+      tag,
+      " ",
+      number(style.size),
+      " Tf ",
+      number(x),
+      " ",
+      number(doc.height - baseline),
+      " Td <",
+      Base.encode16(bytes),
+      "> Tj ET Q\n"
+    ]
+
+    op(%{doc | used: Map.put(doc.used, key, {tag, state})}, command)
+  end
+
+  def paragraph(doc, text, opts) do
+    style = style(doc, opts)
+    box = positive!(Keyword.get(opts, :width, width(doc)), :width)
+
+    if box > width(doc) or style.leading > capacity(doc),
+      do: raise(ArgumentError, "paragraph does not fit the page")
+
+    [first | rest] = String.split(text, "\f")
+
+    section = fn section, page ->
+      Enum.reduce(lines(section, box, style), page, fn glyphs, d ->
+        d = if remaining(d) + 1.0e-8 < style.leading, do: new_page(d), else: d
+        d = draw(d, glyphs, style, d.left, d.cursor + style.size, box)
+        %{d | cursor: d.cursor + style.leading}
+      end)
+    end
+
+    Enum.reduce(rest, section.(first, doc), fn text, d -> section.(text, new_page(d)) end)
+  end
+
+  def table(doc, columns, rows, opts) do
+    if columns == [], do: raise(ArgumentError, "table needs at least one column")
+
+    columns =
+      Enum.map(columns, fn
+        {label, w} -> {label, w, Keyword.get(opts, :align, :left)}
+        {label, w, align} when align in [:left, :right, :center] -> {label, w, align}
+        spec -> raise ArgumentError, "invalid column #{inspect(spec)}"
+      end)
+
+    titles = Enum.map(columns, &elem(&1, 0))
+    widths = Enum.map(columns, &elem(&1, 1))
+    pad = positive!(Keyword.get(opts, :padding, 5), :padding)
+
+    if Enum.any?(widths, &(not is_number(&1) or &1 <= pad * 2)) or
+         Enum.sum(widths) > width(doc) + 1.0e-8,
+       do: raise(ArgumentError, "column widths must fit the page and leave room for text")
+
+    body = style(doc, opts)
+
+    header =
+      style(
+        doc,
+        Keyword.merge(opts,
+          font:
+            Keyword.get(
+              opts,
+              :header_font,
+              if(is_map(body.font), do: body.key, else: :helvetica_bold)
+            ),
+          color: "#FFFFFF"
+        )
+      )
+
+    row = prepare(titles, widths, header, pad)
+    header_height = row.count * header.leading + 2 * pad
+
+    table = %{
+      widths: widths,
+      alignments: Enum.map(columns, &elem(&1, 2)),
+      pad: pad,
+      body: body,
+      header: header,
+      labels: row,
+      header_height: header_height,
+      header_color: color(Keyword.get(opts, :header_fill, "#233C50"))
+    }
+
+    if header_height > capacity(doc),
+      do: raise(ArgumentError, "table header is taller than the page")
+
+    {doc, started?} =
+      rows
+      |> Stream.with_index(1)
+      |> Enum.reduce({doc, false}, fn {cells, index}, {d, started?} ->
+        unless is_list(cells) and length(cells) == length(widths),
+          do: raise(ArgumentError, "wrong cell count in row #{index}")
+
+        row = prepare(cells, widths, body, pad)
+        full = floor((capacity(d) - header_height - 2 * pad + 1.0e-8) / body.leading)
+        if full < 1, do: raise(ArgumentError, "page needs room for the header and a row of text")
+        needed = min(full, row.count) * body.leading + 2 * pad
+
+        d =
+          cond do
+            not started? -> draw_header(ensure_room(d, header_height + needed), table)
+            remaining(d) + 1.0e-8 < needed -> draw_header(new_page(d), table)
+            true -> d
+          end
+
+        {draw_fragments(d, row, table), true}
+      end)
+
+    if started?, do: doc, else: draw_header(ensure_room(doc, header_height), table)
+  end
+
+  defp prepare(cells, widths, style, pad) do
+    columns =
+      Enum.zip_with(cells, widths, fn value, w -> lines(to_string(value), w - 2 * pad, style) end)
+
+    %{columns: columns, count: columns |> Enum.map(&length/1) |> Enum.max()}
+  end
+
+  defp ensure_room(doc, height),
+    do: if(remaining(doc) + 1.0e-8 < height, do: new_page(doc), else: doc)
+
+  defp draw_header(doc, t),
+    do: draw_row(doc, t.labels.columns, t.header_height, t.header, t, t.header_color)
+
+  defp draw_fragments(doc, row, t) do
+    fits = floor((remaining(doc) - 2 * t.pad + 1.0e-8) / t.body.leading)
+    count = min(row.count, fits)
+    {heads, tails} = row.columns |> Enum.map(&Enum.split(&1, count)) |> Enum.unzip()
+    doc = draw_row(doc, heads, count * t.body.leading + 2 * t.pad, t.body, t, nil)
+
+    if count == row.count,
+      do: doc,
+      else:
+        draw_fragments(
+          draw_header(new_page(doc), t),
+          %{columns: tails, count: row.count - count},
+          t
+        )
+  end
+
+  defp draw_row(doc, cells, height, style, t, fill) do
+    y = doc.cursor
+    w = Enum.sum(t.widths)
+    doc = if fill, do: rect(doc, doc.left, y, w, height, fill, nil, 1), else: doc
+    doc = line(doc, doc.left, y + height, doc.left + w, y + height, "0.78 0.81 0.83", 0.5)
+
+    {doc, _} =
+      Enum.zip([cells, t.widths, t.alignments])
+      |> Enum.reduce({doc, doc.left}, fn {lines, width, align}, {d, x} ->
+        style = %{style | align: align}
+
+        {d, _} =
+          Enum.reduce(lines, {d, y + t.pad + style.size}, fn glyphs, {d, baseline} ->
+            {draw(d, glyphs, style, x + t.pad, baseline, width - 2 * t.pad),
+             baseline + style.leading}
+          end)
+
+        {d, x + width}
+      end)
+
+    %{doc | cursor: y + height}
+  end
+
+  def line(doc, x1, y1, x2, y2, stroke, weight) do
+    op(doc, [
+      "q ",
+      stroke,
+      " RG ",
+      number(weight),
+      " w ",
+      number(x1),
+      " ",
+      number(doc.height - y1),
+      " m ",
+      number(x2),
+      " ",
+      number(doc.height - y2),
+      " l S Q\n"
+    ])
+  end
+
+  def rect(doc, x, y, w, h, fill, stroke, weight) do
+    paint =
+      cond do
+        fill && stroke -> "B"
+        fill -> "f"
+        true -> "S"
+      end
+
+    op(doc, [
+      "q ",
+      if(fill, do: [fill, " rg "], else: []),
+      if(stroke, do: [stroke, " RG "], else: []),
+      number(weight),
+      " w ",
+      number(x),
+      " ",
+      number(doc.height - y - h),
+      " ",
+      number(w),
+      " ",
+      number(h),
+      " re ",
+      paint,
+      " Q\n"
+    ])
+  end
+end

@@ -1,0 +1,265 @@
+defmodule SimplePDF do
+  @moduledoc """
+  A dependency-free PDF 1.4 writer for Elixir. Build a document with a pipeline,
+  render it to a binary, or pass plain text directly to `write!/2`.
+
+      doc =
+        SimplePDF.new(title: "Relevé de décembre")
+        |> SimplePDF.paragraph("Relevé de décembre", font: :helvetica_bold, size: 22)
+        |> SimplePDF.table([{"Article", 260}, {"Total", 100}], [["Café", "125 €"]])
+
+      SimplePDF.write!("releve.pdf", doc)
+
+  Coordinates are points from the top left. Flow starts at the top margin.
+  Paragraphs and tables advance the cursor and paginate. Positioned primitives
+  leave the cursor in place and may intentionally draw outside the page.
+  """
+
+  alias SimplePDF.{Font, JPEG, Layout, TrueType, Writer}
+
+  defstruct width: 595.28,
+            height: 841.89,
+            left: 48,
+            top: 48,
+            cursor: 48,
+            finished: [],
+            ops: [],
+            fonts: %{},
+            images: %{},
+            used: %{},
+            compress: true,
+            page_numbers: false,
+            title: "",
+            author: ""
+
+  @opaque t :: %__MODULE__{}
+  @type source :: t() | String.t()
+  @style_keys [:font, :size, :leading, :color, :align]
+
+  @doc "Start a document. Options are :size (:a4, :letter, :a4_landscape or {w,h}), :margin (points or {horizontal,vertical}), :title, :author, :compress and :page_numbers."
+  @spec new(keyword()) :: t()
+  def new(opts \\ []) do
+    opts =
+      Keyword.validate!(opts,
+        size: :a4,
+        margin: 48,
+        title: "",
+        author: "",
+        compress: true,
+        page_numbers: false
+      )
+
+    {w, h} =
+      case opts[:size] do
+        :a4 -> {595.28, 841.89}
+        :letter -> {612, 792}
+        :a4_landscape -> {841.89, 595.28}
+        {w, h} when is_number(w) and is_number(h) -> {w, h}
+        _ -> raise ArgumentError, "invalid page size"
+      end
+
+    {mx, my} =
+      case opts[:margin] do
+        {mx, my} -> {mx, my}
+        n -> {n, n}
+      end
+
+    unless is_number(mx) and is_number(my) and mx >= 0 and my >= 0 and w > 2 * mx and h > 2 * my,
+      do: raise(ArgumentError, "margins must leave a positive content area")
+
+    unless is_boolean(opts[:compress]), do: raise(ArgumentError, "compress must be boolean")
+
+    unless is_boolean(opts[:page_numbers]) and (not opts[:page_numbers] or my >= 20),
+      do:
+        raise(
+          ArgumentError,
+          "page_numbers must be boolean and needs a vertical margin of 20 points"
+        )
+
+    for key <- [:title, :author] do
+      unless is_binary(opts[key]) and String.valid?(opts[key]),
+        do: raise(ArgumentError, "#{key} must be UTF-8")
+    end
+
+    %__MODULE__{
+      width: w,
+      height: h,
+      left: mx,
+      top: my,
+      cursor: my,
+      title: opts[:title],
+      author: opts[:author],
+      page_numbers: opts[:page_numbers],
+      compress: opts[:compress]
+    }
+  end
+
+  @doc "Register static TrueType font bytes under an atom. The writer embeds used fonts in full."
+  @spec register_font(t(), atom(), binary()) :: t()
+  def register_font(doc, key, data) when is_atom(key) and is_binary(data) do
+    if Font.standard?(key) or Map.has_key?(doc.fonts, key),
+      do: raise(ArgumentError, "font already registered: #{key}")
+
+    %{doc | fonts: Map.put(doc.fonts, key, TrueType.parse!(data))}
+  end
+
+  @doc "Start another page with the document's page size and margins."
+  def add_page(doc), do: Layout.new_page(doc)
+
+  @doc "Flow text with :font, :size, :leading, :color, :width and :align (:left, :right or :center). A form feed forces a new page."
+  def paragraph(doc, text, opts \\ []) when is_binary(text) do
+    Layout.paragraph(doc, text, Keyword.validate!(opts, [:width | @style_keys]))
+  end
+
+  @doc "Return the advance width of a single line in points, using the same metrics as paragraph/3."
+  def measure(doc, text, opts \\ []) do
+    style = Layout.style(doc, Keyword.validate!(opts, [:font, :size]))
+    text |> Layout.single_line(style.font) |> Layout.advance(style.size)
+  end
+
+  @doc "Draw a single line with its baseline at y. For centered or right alignment, x is the anchor."
+  def text(doc, x, y, text, opts \\ []) when is_number(x) and is_number(y) do
+    style = Layout.style(doc, Keyword.validate!(opts, [:font, :size, :color, :align]))
+    Layout.draw(doc, Layout.single_line(text, style.font), style, x, y, 0)
+  end
+
+  @doc "Draw a line between two points. Options are :color (#RRGGBB) and :width."
+  def line(doc, x1, y1, x2, y2, opts \\ []) do
+    opts = Keyword.validate!(opts, color: "#18232C", width: 1)
+
+    Layout.line(
+      doc,
+      x1,
+      y1,
+      x2,
+      y2,
+      Layout.color(opts[:color]),
+      Layout.positive!(opts[:width], :width)
+    )
+  end
+
+  @doc "Draw a rectangle with optional :fill, :stroke (#RRGGBB) and :line_width. Defaults to an outline."
+  def rect(doc, x, y, w, h, opts \\ []) do
+    opts = Keyword.validate!(opts, [:fill, :stroke, :line_width])
+    fill = if opts[:fill], do: Layout.color(opts[:fill])
+
+    stroke =
+      cond do
+        opts[:stroke] -> Layout.color(opts[:stroke])
+        fill -> nil
+        true -> Layout.color("#18232C")
+      end
+
+    Layout.rect(
+      doc,
+      x,
+      y,
+      Layout.positive!(w, :width),
+      Layout.positive!(h, :height),
+      fill,
+      stroke,
+      Layout.positive!(Keyword.get(opts, :line_width, 1), :line_width)
+    )
+  end
+
+  @doc """
+  Draw a vector Code 128 barcode at the top-left (x, y). Accepts ASCII data or
+  a precomputed `SimplePDF.Code128` symbol. The width is the symbol's module
+  count times `:module_width` (default 1.2 pt). Height defaults to 40 pt.
+  Both quiet zones are included in the painted white background.
+  """
+  @spec code128(t(), number(), number(), binary() | SimplePDF.Code128.t(), keyword()) :: t()
+  def code128(doc, x, y, data, opts \\ []) when is_number(x) and is_number(y) do
+    symbol =
+      case data do
+        %SimplePDF.Code128{} -> data
+        _ -> SimplePDF.Code128.encode!(data)
+      end
+
+    SimplePDF.Code128.draw(doc, x, y, symbol, opts)
+  end
+
+  @doc """
+  Draw a vector QR Code at the top-left (x, y), including a white margin of
+  four modules on each side. Accepts a binary or a precomputed QRCode symbol.
+  Set `:module_size` in points (default 3). For a binary payload you may also
+  pass `:error_correction` and `:version` as in `SimplePDF.QRCode.encode!/2`.
+  """
+  @spec qr_code(t(), number(), number(), binary() | SimplePDF.QRCode.t(), keyword()) :: t()
+  def qr_code(doc, x, y, data, opts \\ []) when is_number(x) and is_number(y) do
+    case data do
+      %SimplePDF.QRCode{} = symbol ->
+        SimplePDF.QRCode.draw(doc, x, y, symbol, opts)
+
+      data when is_binary(data) ->
+        {drawing, encoding} = Keyword.split(opts, [:module_size])
+        SimplePDF.QRCode.draw(doc, x, y, SimplePDF.QRCode.encode!(data, encoding), drawing)
+    end
+  end
+
+  @doc "Place JPEG bytes at (x,y) with a given width in points. Preserves aspect ratio and reuses identical images across pages."
+  def image(doc, x, y, jpeg, width) when is_number(x) and is_number(y) and is_binary(jpeg) do
+    width = Layout.positive!(width, :width)
+
+    {image, images} =
+      case Map.fetch(doc.images, jpeg) do
+        {:ok, image} ->
+          {image, doc.images}
+
+        :error ->
+          image = Map.put(JPEG.info!(jpeg), :tag, "Im#{map_size(doc.images) + 1}")
+          {image, Map.put(doc.images, jpeg, image)}
+      end
+
+    height = width * image.height / image.width
+
+    Layout.op(%{doc | images: images}, [
+      "q ",
+      Layout.number(width),
+      " 0 0 ",
+      Layout.number(height),
+      " ",
+      Layout.number(x),
+      " ",
+      Layout.number(doc.height - y - height),
+      " cm /",
+      image.tag,
+      " Do Q\n"
+    ])
+  end
+
+  @doc """
+  Flow a table from the current cursor. Columns are {label, width_in_points}
+  pairs, optionally extended to {label, width, alignment}. Each row is a list of the same length. Cells wrap, headers repeat and
+  rows stay together if they fit on a fresh page. Taller rows continue across
+  pages. Accepts the paragraph style options except :width, plus :header_font,
+  :header_fill and :padding. Rows may be a stream.
+  """
+  def table(doc, columns, rows, opts \\ []) when is_list(columns) do
+    Layout.table(
+      doc,
+      columns,
+      rows,
+      Keyword.validate!(opts, @style_keys ++ [:header_font, :header_fill, :padding])
+    )
+  end
+
+  @doc "Build the complete PDF as iodata, suitable for IO.binwrite/2."
+  @spec to_iodata(source()) :: iodata()
+  def to_iodata(%__MODULE__{} = doc), do: Writer.document(doc)
+
+  def to_iodata(text) when is_binary(text) do
+    # Keep the original text API's 75 columns, 50 lines and baseline at 785 pt.
+    new(margin: {50, 45.89}, compress: false)
+    |> paragraph(text, font: :courier, size: 11, leading: 15, color: "#000000")
+    |> to_iodata()
+  end
+
+  @doc "Return the complete PDF as a binary."
+  @spec render(source()) :: binary()
+  def render(source), do: source |> to_iodata() |> IO.iodata_to_binary()
+
+  @doc "Write the PDF. Raises File.Error on a filesystem error."
+  @spec write!(Path.t(), source()) :: :ok
+  def write!(path, source), do: File.write!(path, to_iodata(source))
+end
