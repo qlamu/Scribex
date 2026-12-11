@@ -29,7 +29,8 @@ The original `PDF.render(text)` and `PDF.write!(path, text)` APIs produce A4 tex
 - `paragraph/3` flows text from the current cursor. Widths come from the selected font’s advance metrics. Options include `:width`, `:size`, `:leading`, `:font`, `:color` and `:align`. Long identifiers split at glyph boundaries. Layout raises if even a single glyph cannot fit.
 - `table/4` accepts a list of columns and an enumerable of rows. A column is `{label, width}` or `{label, width, :right | :center | :left}`. Widths include padding. Headers repeat and cells wrap. A row stays together when it fits on a fresh page. An oversized row continues across as many pages as it needs. Missing and extra cells raise with the row number.
 - `text/5`, `line/6`, `rect/6` and `image/5` draw at absolute coordinates measured in points from the top left. Text uses a baseline. Images and rectangles use their top edge. Use `measure/3` to obtain the exact advance used for text placement.
-- `image(doc, x, y, jpeg_bytes, width)` embeds an 8-bit grayscale or RGB JPEG at its original aspect ratio. Reusing the same bytes across pages stores one image. Supply pixels in display orientation.
+- `image(doc, x, y, image_bytes, width)` accepts JPEG or PNG bytes and preserves the aspect ratio. Supply pixels in display orientation. For example, `PDF.image(doc, 48, 48, File.read!("logo.png"), 96)` places a 96-point-wide logo. Reusing identical bytes across pages or in a repeating header shares one image and its transparency mask.
+- PNGs can be grayscale, RGB, or indexed, including Adam7-interlaced images. Alpha channels, palette transparency, and transparent color keys blend against the underlying page. The writer compares color keys at the source precision and scales 16-bit samples to 8 bits for PDF 1.4. Animated PNGs use the default image. JPEGs retain their original 8-bit grayscale or RGB data.
 - `add_page/1` forces a page break. `new/1` accepts `:a4`, `:a4_landscape`, `:letter`, or a custom `{width, height}` under `:size`. Margins may be a number or a `{horizontal, vertical}` pair. Optional page numbers appear in the bottom margin.
 
 Use `flow_block/3` after a paragraph or table to reserve space for positioned graphics. The callback receives the top-left corner, on a fresh page if the block needs one. Include any desired spacing in the height.
@@ -121,4 +122,4 @@ The writer reads Unicode cmap formats 4 and 12 and horizontal advances, embeds u
 
 From this package directory, run `mix run examples/dispatch.exs /tmp/dispatch.pdf` to generate the two-page dispatch register. Run `mix test` for the regression suite. The small test fonts contain original geometric shapes covering Unicode aliases and BMP/non-BMP mapping.
 
-CI also runs `mix test --include reader` with Python 3 and `pypdf` installed. This checks text extraction and page totals in PDFs produced by both writers.
+CI also runs `mix test --include reader` with Python 3, `pypdf`, and Poppler’s `pdftoppm` installed. This checks text extraction, page totals, and rendered PNG transparency in PDFs produced by both writers.

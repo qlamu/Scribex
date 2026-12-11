@@ -52,18 +52,16 @@ defmodule SimplePDF.Writer do
     {images, objects} =
       doc.images
       |> Enum.sort_by(fn {_, image} -> image.tag end)
-      |> Enum.map_reduce(objects, fn {data, image}, objects ->
-        dict = [
-          " /Type /XObject /Subtype /Image /Width ",
-          int(image.width),
-          " /Height ",
-          int(image.height),
-          " /ColorSpace /",
-          image.space,
-          " /BitsPerComponent 8 /Filter /DCTDecode"
-        ]
+      |> Enum.map_reduce(objects, fn {_, image}, objects ->
+        {mask, objects} =
+          if image.mask do
+            {id, objects} = add(objects, image_stream(image, "/DeviceGray", image.mask, []))
+            {[" /SMask ", ref(id)], objects}
+          else
+            {[], objects}
+          end
 
-        {id, objects} = add(objects, stream(data, false, dict))
+        {id, objects} = add(objects, image_stream(image, image.space, image.data, mask))
         {["/", image.tag, " ", ref(id), " "], objects}
       end)
 
@@ -84,6 +82,22 @@ defmodule SimplePDF.Writer do
       end)
 
     {resources, [images, forms], objects}
+  end
+
+  defp image_stream(image, space, data, mask) do
+    dict = [
+      " /Type /XObject /Subtype /Image /Width ",
+      int(image.width),
+      " /Height ",
+      int(image.height),
+      " /ColorSpace ",
+      space,
+      " /BitsPerComponent 8 /Filter ",
+      image.filter,
+      mask
+    ]
+
+    stream(data, false, dict)
   end
 
   defp page_object(contents),

@@ -15,7 +15,7 @@ defmodule SimplePDF do
   leave the cursor in place and may intentionally draw outside the page.
   """
 
-  alias SimplePDF.{Font, JPEG, Layout, TrueType, Writer}
+  alias SimplePDF.{Font, JPEG, Layout, PNG, TrueType, Writer}
 
   defstruct width: 595.28,
             height: 841.89,
@@ -244,18 +244,19 @@ defmodule SimplePDF do
     end
   end
 
-  @doc "Place JPEG bytes at (x,y) with a given width in points. Preserves aspect ratio and reuses identical images across pages."
-  def image(doc, x, y, jpeg, width) when is_number(x) and is_number(y) and is_binary(jpeg) do
+  @doc "Place JPEG or PNG bytes at (x,y) with a given width in points. Preserves aspect ratio and PNG transparency, and reuses identical images across pages."
+  @spec image(t(), number(), number(), binary(), number()) :: t()
+  def image(doc, x, y, bytes, width) when is_number(x) and is_number(y) and is_binary(bytes) do
     width = Layout.positive!(width, :width)
 
     {image, images} =
-      case Map.fetch(doc.images, jpeg) do
+      case Map.fetch(doc.images, bytes) do
         {:ok, image} ->
           {image, doc.images}
 
         :error ->
-          image = Map.put(JPEG.info!(jpeg), :tag, "Im#{map_size(doc.images) + 1}")
-          {image, Map.put(doc.images, jpeg, image)}
+          image = Map.put(image_info!(bytes), :tag, "Im#{map_size(doc.images) + 1}")
+          {image, Map.put(doc.images, bytes, image)}
       end
 
     height = width * image.height / image.width
@@ -274,6 +275,15 @@ defmodule SimplePDF do
       " Do Q\n"
     ])
   end
+
+  defp image_info!(<<137, "PNG\r\n", 26, 10, _::binary>> = bytes), do: PNG.info!(bytes)
+
+  defp image_info!(<<0xFF, 0xD8, _::binary>> = bytes) do
+    info = JPEG.info!(bytes)
+    Map.merge(info, %{space: "/" <> info.space, data: bytes, filter: "/DCTDecode", mask: nil})
+  end
+
+  defp image_info!(_), do: raise(ArgumentError, "expected JPEG or PNG image bytes")
 
   @doc """
   Flow a table from the current cursor. Columns are {label, width_in_points}

@@ -13,4 +13,5 @@ jobs:
         with:
           python-version: '3.12'
       - run: python3 -m pip install pypdf==6.21.4
+      - run: sudo apt-get update && sudo apt-get install -y poppler-utils
       - run: mix test --include reader
