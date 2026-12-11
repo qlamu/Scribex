@@ -170,9 +170,10 @@ defmodule SimplePDF do
     Layout.draw(doc, Layout.single_line(text, style.font), style, x, y, 0)
   end
 
-  @doc "Draw a line between two points. Options are :color (#RRGGBB) and :width."
+  @doc "Draw a line with optional :color, :width and :dash ({on, off} in points)."
+  @spec line(t(), number(), number(), number(), number(), keyword()) :: t()
   def line(doc, x1, y1, x2, y2, opts \\ []) do
-    opts = Keyword.validate!(opts, color: "#18232C", width: 1)
+    opts = Keyword.validate!(opts, color: "#18232C", width: 1, dash: nil)
 
     Layout.line(
       doc,
@@ -181,13 +182,38 @@ defmodule SimplePDF do
       x2,
       y2,
       Layout.color(opts[:color]),
-      Layout.positive!(opts[:width], :width)
+      Layout.positive!(opts[:width], :width),
+      opts[:dash]
     )
   end
 
-  @doc "Draw a rectangle with optional :fill, :stroke (#RRGGBB) and :line_width. Defaults to an outline."
+  @doc """
+  Draw a rectangle from its top-left corner. Closed shapes accept `:fill`,
+  `:stroke`, `:line_width` and `:dash` (a pair of positive on/off lengths in points).
+  Colors can be `"#RRGGBB"` or `{red, green, blue}` with integer channels from 0 to 255.
+  The default is a solid outline. Providing only a fill paints the interior.
+  """
+  @spec rect(t(), number(), number(), number(), number(), keyword()) :: t()
   def rect(doc, x, y, w, h, opts \\ []) do
-    opts = Keyword.validate!(opts, [:fill, :stroke, :line_width])
+    path = Layout.rect_path(doc, x, y, Layout.positive!(w, :width), Layout.positive!(h, :height))
+    paint_shape(doc, path, opts)
+  end
+
+  @doc "Draw a circle centered at (cx, cy) with a positive radius in points. Accepts the same options as `rect/6`."
+  @spec circle(t(), number(), number(), number(), keyword()) :: t()
+  def circle(doc, cx, cy, radius, opts \\ []) do
+    path = Layout.circle_path(doc, cx, cy, Layout.positive!(radius, :radius))
+    paint_shape(doc, path, opts)
+  end
+
+  @doc "Draw a closed polygon through at least three {x, y} points in order. Accepts the same options as `rect/6`."
+  @spec polygon(t(), [{number(), number()}], keyword()) :: t()
+  def polygon(doc, vertices, opts \\ []) do
+    paint_shape(doc, Layout.polygon_path(doc, vertices), opts)
+  end
+
+  defp paint_shape(doc, path, opts) do
+    opts = Keyword.validate!(opts, [:fill, :stroke, :line_width, :dash])
     fill = if opts[:fill], do: Layout.color(opts[:fill])
 
     stroke =
@@ -197,16 +223,8 @@ defmodule SimplePDF do
         true -> Layout.color("#18232C")
       end
 
-    Layout.rect(
-      doc,
-      x,
-      y,
-      Layout.positive!(w, :width),
-      Layout.positive!(h, :height),
-      fill,
-      stroke,
-      Layout.positive!(Keyword.get(opts, :line_width, 1), :line_width)
-    )
+    weight = Layout.positive!(Keyword.get(opts, :line_width, 1), :line_width)
+    Layout.paint(doc, path, fill, stroke, weight, opts[:dash])
   end
 
   @doc """

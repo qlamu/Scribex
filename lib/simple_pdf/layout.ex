@@ -10,12 +10,16 @@ defmodule SimplePDF.Layout do
 
   def color(<<"#", hex::binary-size(6)>>) do
     case Base.decode16(hex, case: :mixed) do
-      {:ok, <<r, g, b>>} -> Enum.map_join([r, g, b], " ", &number(&1 / 255))
+      {:ok, <<r, g, b>>} -> color({r, g, b})
       :error -> raise ArgumentError, "invalid RGB color"
     end
   end
 
-  def color(_), do: raise(ArgumentError, "expected a color in #RRGGBB format")
+  def color({r, g, b}) when r in 0..255 and g in 0..255 and b in 0..255,
+    do: Enum.map_join([r, g, b], " ", &number(&1 / 255))
+
+  def color(_),
+    do: raise(ArgumentError, "expected #RRGGBB or an RGB tuple of integers from 0 to 255")
 
   def new_page(%{output: nil} = doc),
     do: %{doc | finished: [doc.ops | doc.finished], ops: [], cursor: body_top(doc)}
@@ -283,7 +287,12 @@ defmodule SimplePDF.Layout do
   defp draw_row(doc, cells, height, style, t, fill) do
     y = doc.cursor
     w = Enum.sum(t.widths)
-    doc = if fill, do: rect(doc, doc.left, y, w, height, fill, nil, 1), else: doc
+
+    doc =
+      if fill,
+        do: paint(doc, rect_path(doc, doc.left, y, w, height), fill, nil, 1, nil),
+        else: doc
+
     doc = line(doc, doc.left, y + height, doc.left + w, y + height, "0.78 0.81 0.83", 0.5)
 
     {doc, _} =
@@ -303,26 +312,52 @@ defmodule SimplePDF.Layout do
     %{doc | cursor: y + height}
   end
 
-  def line(doc, x1, y1, x2, y2, stroke, weight) do
-    op(doc, [
-      "q ",
-      stroke,
-      " RG ",
-      number(weight),
-      " w ",
-      number(x1),
-      " ",
-      number(doc.height - y1),
-      " m ",
-      number(x2),
-      " ",
-      number(doc.height - y2),
-      " l S Q\n"
-    ])
+  def line(doc, x1, y1, x2, y2, stroke, weight, dash \\ nil) do
+    path = [point(doc, {x1, y1}), "m ", point(doc, {x2, y2}), "l "]
+    paint(doc, path, nil, stroke, weight, dash)
   end
 
-  def rect(doc, x, y, w, h, fill, stroke, weight) do
-    paint =
+  def rect_path(doc, x, y, w, h) do
+    [point(doc, {x, y + h}), number(w), " ", number(h), " re "]
+  end
+
+  # Control point distance for a cubic approximation of a quarter circle.
+  @quarter_circle 4 * (:math.sqrt(2) - 1) / 3
+
+  def circle_path(doc, x, y, r) when is_number(x) and is_number(y) do
+    k = r * @quarter_circle
+
+    [
+      point(doc, {x, y - r}),
+      "m ",
+      cubic(doc, {x + k, y - r}, {x + r, y - k}, {x + r, y}),
+      cubic(doc, {x + r, y + k}, {x + k, y + r}, {x, y + r}),
+      cubic(doc, {x - k, y + r}, {x - r, y + k}, {x - r, y}),
+      cubic(doc, {x - r, y - k}, {x - k, y - r}, {x, y - r}),
+      "h "
+    ]
+  end
+
+  def circle_path(_, _, _, _),
+    do: raise(ArgumentError, "circle center must have numeric coordinates")
+
+  defp cubic(doc, control1, control2, endpoint),
+    do: [point(doc, control1), point(doc, control2), point(doc, endpoint), "c "]
+
+  def polygon_path(doc, [first, second, third | rest]) when is_list(rest) do
+    edges = Enum.map([second, third | rest], fn vertex -> [point(doc, vertex), "l "] end)
+    [point(doc, first), "m ", edges, "h "]
+  end
+
+  def polygon_path(_, _), do: raise(ArgumentError, "polygon needs at least three {x, y} points")
+
+  defp point(doc, {x, y}) when is_number(x) and is_number(y),
+    do: [number(x), " ", number(doc.height - y), " "]
+
+  defp point(_, _), do: raise(ArgumentError, "expected a numeric {x, y} point")
+
+  def paint(doc, path, fill, stroke, weight, dash) do
+    operator =
       cond do
         fill && stroke -> "B"
         fill -> "f"
@@ -335,16 +370,22 @@ defmodule SimplePDF.Layout do
       if(stroke, do: [stroke, " RG "], else: []),
       number(weight),
       " w ",
-      number(x),
-      " ",
-      number(doc.height - y - h),
-      " ",
-      number(w),
-      " ",
-      number(h),
-      " re ",
-      paint,
+      dash_pattern(dash),
+      path,
+      operator,
       " Q\n"
     ])
   end
+
+  defp dash_pattern(nil), do: []
+
+  defp dash_pattern({on, off}) when is_number(on) and on > 0 and is_number(off) and off > 0 do
+    case {number(on), number(off)} do
+      {"0.0", "0.0"} -> raise ArgumentError, "dash lengths round to zero"
+      {on, off} -> ["[", on, " ", off, "] 0 d "]
+    end
+  end
+
+  defp dash_pattern(_),
+    do: raise(ArgumentError, "dash must be {on, off} with positive lengths in points")
 end

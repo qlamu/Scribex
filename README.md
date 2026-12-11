@@ -28,10 +28,20 @@ The original `PDF.render(text)` and `PDF.write!(path, text)` APIs produce A4 tex
 
 - `paragraph/3` flows text from the current cursor. Widths come from the selected font’s advance metrics. Options include `:width`, `:size`, `:leading`, `:font`, `:color` and `:align`. Long identifiers split at glyph boundaries. Layout raises if even a single glyph cannot fit.
 - `table/4` accepts a list of columns and an enumerable of rows. A column is `{label, width}` or `{label, width, :right | :center | :left}`. Widths include padding. Headers repeat and cells wrap. A row stays together when it fits on a fresh page. An oversized row continues across as many pages as it needs. Missing and extra cells raise with the row number.
-- `text/5`, `line/6`, `rect/6` and `image/5` draw at absolute coordinates measured in points from the top left. Text uses a baseline. Images and rectangles use their top edge. Use `measure/3` to obtain the exact advance used for text placement.
+- Positioned drawing uses points measured from the top left. `text/5` uses a baseline, `rect/6` and `image/5` use the top-left corner, and `circle/5` uses a center and radius. `polygon/3` joins three or more vertices in order and closes the last edge. Use `measure/3` to obtain the advance used for text placement.
+- Circles, polygons, and rectangles accept `:fill`, `:stroke`, and `:line_width`. A fill by itself paints only the interior. Add `dash: {on, off}` to any outline or to `line/6` for repeating dashes measured in points. Colors accept hex strings or `{red, green, blue}` tuples with integer channels from 0 to 255.
 - `image(doc, x, y, image_bytes, width)` accepts JPEG or PNG bytes and preserves the aspect ratio. Supply pixels in display orientation. For example, `PDF.image(doc, 48, 48, File.read!("logo.png"), 96)` places a 96-point-wide logo. Reusing identical bytes across pages or in a repeating header shares one image and its transparency mask.
 - PNGs can be grayscale, RGB, or indexed, including Adam7-interlaced images. Alpha channels, palette transparency, and transparent color keys blend against the underlying page. The writer compares color keys at the source precision and scales 16-bit samples to 8 bits for PDF 1.4. Animated PNGs use the default image. JPEGs retain their original 8-bit grayscale or RGB data.
 - `add_page/1` forces a page break. `new/1` accepts `:a4`, `:a4_landscape`, `:letter`, or a custom `{width, height}` under `:size`. Margins may be a number or a `{horizontal, vertical}` pair. Optional page numbers appear in the bottom margin.
+
+Draw a dashed circle around a filled triangle with two vector operations.
+
+```elixir
+doc =
+  PDF.new()
+  |> PDF.circle(64, 64, 14, stroke: "#15574F", line_width: 2, dash: {4, 2})
+  |> PDF.polygon([{59, 57}, {71, 64}, {59, 71}], fill: {21, 87, 79})
+```
 
 Use `flow_block/3` after a paragraph or table to reserve space for positioned graphics. The callback receives the top-left corner, on a fresh page if the block needs one. Include any desired spacing in the height.
 
