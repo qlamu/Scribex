@@ -87,6 +87,8 @@ defmodule Scribex.InlineTextTest do
           [{"s", align: :right}],
           [{"s", font: :unknown}],
           [{"s", color: :red}],
+          [{"s", link: "relative/path"}],
+          [{"s", link: 42}],
           [<<255>>]
         ] do
       assert_raise ArgumentError, fn -> PDF.paragraph(PDF.new(), spans) end
@@ -101,7 +103,12 @@ defmodule Scribex.InlineTextTest do
     build = fn doc ->
       PDF.paragraph(
         doc,
-        ["ID:", {"ABCDEFGHIJKLMNO", font: :courier_bold, color: "#FF0000"}, " due"],
+        [
+          "ID:",
+          {"ABCDEFGHIJKLMNO",
+           font: :courier_bold, color: "#FF0000", link: "https://example.org/id"},
+          " due"
+        ],
         font: :courier,
         color: "#000000",
         size: 10,

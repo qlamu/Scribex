@@ -38,7 +38,7 @@ The original `PDF.render(text)` and `PDF.write!(path, text)` APIs produce A4 tex
 
 ### Inline paragraph styles
 
-Pass a list of strings and `{text, options}` spans to mix fonts and colors within a paragraph. Each span inherits the paragraph defaults and can override `:font`, `:color`, or both. Registered TrueType fonts work here too.
+Pass a list of strings and `{text, options}` spans to mix fonts and colors within a paragraph or table cell. Each span inherits the surrounding style and can override `:font`, `:color`, or both. Registered TrueType fonts work here too. Add `link: "https://…"` to make the visible text clickable. Each wrapped portion gets a link on its own page, aligned with the text. Supply an absolute URI and percent-encode spaces or non-ASCII characters in the target.
 
 ```elixir
 PDF.paragraph(doc, [
@@ -49,6 +49,19 @@ PDF.paragraph(doc, [
 ```
 
 Words wrap across span boundaries using each font’s metrics. Size, leading, and alignment apply to the whole paragraph. Newlines and form feeds work as they do in a plain string.
+
+### Keeping a section heading with its table
+
+Pass `:heading` to `table/4` to keep a section title with the column labels and the first row. The heading can be a string, a list of spans, or `{text, options}` with `:font`, `:size`, `:color`, `:leading`, and `:align`. It defaults to bold Helvetica and wraps to the combined column width. If the first row is too tall to fit with the heading on a fresh page, its first fragment stays with the heading. Only the column labels repeat on continuation pages. An empty table displays its heading and labels together.
+
+```elixir
+PDF.table(doc, [{"Shipment", 160}, {"Balance", 90, :right}], [
+  [[{"EXP-02401", link: "https://example.com/shipments/02401"}],
+   [{"€125.00", font: :helvetica_bold, color: "#A32C23"}]]
+], heading: {"Outstanding shipments", size: 16, leading: 24})
+```
+
+Strings, numbers, and charlists are accepted as ordinary cells. Use newlines for explicit breaks inside cells. Row pagination respects the cell padding and each column’s alignment.
 
 ### Positioned graphics
 

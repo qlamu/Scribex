@@ -22,7 +22,13 @@ defmodule Scribex.Layout do
     do: raise(ArgumentError, "expected #RRGGBB or an RGB tuple of integers from 0 to 255")
 
   def new_page(%{output: nil} = doc),
-    do: %{doc | finished: [doc.ops | doc.finished], ops: [], cursor: body_top(doc)}
+    do: %{
+      doc
+      | finished: [{doc.ops, doc.links} | doc.finished],
+        ops: [],
+        links: [],
+        cursor: body_top(doc)
+    }
 
   def new_page(doc), do: Scribex.Writer.flush_page(doc)
   def op(doc, command), do: %{doc | ops: [command | doc.ops]}
@@ -42,6 +48,7 @@ defmodule Scribex.Layout do
 
     %{
       key: font,
+      link: nil,
       font: Font.lookup!(doc, font),
       size: size,
       leading: leading,
@@ -146,19 +153,19 @@ defmodule Scribex.Layout do
       do: raise(ArgumentError, "paragraph does not fit the page")
 
     text
-    |> paragraph_lines(box, style, doc, opts)
+    |> paragraph_lines(box, style, doc)
     |> Enum.reduce(doc, fn
       :page_break, page ->
         new_page(page)
 
       glyphs, page ->
         page = ensure_room(page, style.leading)
-        page = draw_paragraph_line(page, glyphs, style, box)
+        page = draw_text_line(page, glyphs, style, page.left, page.cursor + style.size, box)
         %{page | cursor: page.cursor + style.leading}
     end)
   end
 
-  defp paragraph_lines(text, box, style, _, _) when is_binary(text) do
+  defp paragraph_lines(text, box, style, _) when is_binary(text) do
     text
     |> String.splitter("\f")
     |> Stream.map(&lines(&1, box, style))
@@ -166,13 +173,16 @@ defmodule Scribex.Layout do
     |> Stream.concat()
   end
 
-  defp paragraph_lines(spans, box, base, doc, opts) do
+  defp paragraph_lines(spans, box, base, doc) do
     max_units = box * 1000 / base.size
 
     spans
-    |> InlineText.logical_lines(fn
-      [] -> base
-      overrides -> style(doc, Keyword.merge(opts, overrides))
+    |> InlineText.logical_lines(fn opts ->
+      Enum.reduce(opts, base, fn
+        {:font, key}, s -> %{s | key: key, font: Font.lookup!(doc, key)}
+        {:color, value}, s -> %{s | color: color(value)}
+        {:link, uri}, s -> %{s | link: InlineText.uri!(uri)}
+      end)
     end)
     |> Stream.flat_map(fn {glyphs, ending} ->
       lines = wrap_line(glyphs, max_units)
@@ -188,9 +198,8 @@ defmodule Scribex.Layout do
   defp aligned_x(x, box, glyphs, %{align: :center, size: size}),
     do: x + (box - advance(glyphs, size)) / 2
 
-  defp draw_paragraph_line(doc, [{_, {_, _}, _} | _] = line, style, box) do
-    x = aligned_x(doc.left, box, line, style)
-    baseline = doc.cursor + style.size
+  defp draw_text_line(doc, [{_, {_, _}, _} | _] = line, style, x, baseline, box) do
+    x = aligned_x(x, box, line, style)
 
     {doc, _} =
       line
@@ -198,14 +207,25 @@ defmodule Scribex.Layout do
       |> Enum.reduce({doc, x}, fn [{_, {run_style, _}, _} | _] = run, {page, x} ->
         glyphs = Enum.map(run, fn {cp, {_, id}, w} -> {cp, id, w} end)
         page = draw(page, glyphs, %{run_style | align: :left}, x, baseline, 0)
-        {page, x + advance(glyphs, style.size)}
+        right = x + advance(glyphs, style.size)
+
+        page =
+          if run_style.link && right > x do
+            top = page.height - baseline + style.size
+            link = {run_style.link, [x, top - style.leading, right, top]}
+            %{page | links: [link | page.links]}
+          else
+            page
+          end
+
+        {page, right}
       end)
 
     doc
   end
 
-  defp draw_paragraph_line(doc, line, style, box) do
-    draw(doc, line, style, doc.left, doc.cursor + style.size, box)
+  defp draw_text_line(doc, line, style, x, baseline, box) do
+    draw(doc, line, style, x, baseline, box)
   end
 
   def table(doc, columns, rows, opts) do
@@ -242,10 +262,12 @@ defmodule Scribex.Layout do
         )
       )
 
-    row = prepare(titles, widths, header, pad)
+    row = prepare(doc, titles, widths, header, pad)
+    heading = table_heading(doc, opts[:heading], Enum.sum(widths))
     header_height = row.count * header.leading + 2 * pad
 
     table = %{
+      heading: heading,
       widths: widths,
       alignments: Enum.map(columns, &elem(&1, 2)),
       pad: pad,
@@ -266,14 +288,24 @@ defmodule Scribex.Layout do
         unless is_list(cells) and length(cells) == length(widths),
           do: raise(ArgumentError, "wrong cell count in row #{index}")
 
-        row = prepare(cells, widths, body, pad)
-        full = floor((capacity(d) - header_height - 2 * pad + 1.0e-8) / body.leading)
-        if full < 1, do: raise(ArgumentError, "page needs room for the header and a row of text")
+        row = prepare(d, cells, widths, body, pad)
+        first_heading = if started?, do: 0, else: heading.height
+
+        full =
+          floor((capacity(d) - first_heading - header_height - 2 * pad + 1.0e-8) / body.leading)
+
+        if full < 1,
+          do:
+            raise(
+              ArgumentError,
+              "page needs room for the header and a row of text, including any section heading"
+            )
+
         needed = min(full, row.count) * body.leading + 2 * pad
 
         d =
           cond do
-            not started? -> draw_header(ensure_room(d, header_height + needed), table)
+            not started? -> start_table(d, table, needed)
             remaining(d) + 1.0e-8 < needed -> draw_header(new_page(d), table)
             true -> d
           end
@@ -281,14 +313,70 @@ defmodule Scribex.Layout do
         {draw_fragments(d, row, table), true}
       end)
 
-    if started?, do: doc, else: draw_header(ensure_room(doc, header_height), table)
+    if started?, do: doc, else: start_table(doc, table, 0)
   end
 
-  defp prepare(cells, widths, style, pad) do
+  defp table_heading(_, nil, _), do: %{height: 0, lines: []}
+
+  defp table_heading(doc, {text, opts}, box) when is_binary(text) or is_list(text) do
+    opts = Keyword.validate!(opts, [:font, :size, :color, :leading, :align])
+    style = style(doc, Keyword.merge([font: :helvetica_bold], opts))
+    lines = fixed_lines(text, box, style, doc)
+    %{height: length(lines) * style.leading, lines: lines, style: style}
+  end
+
+  defp table_heading(doc, text, box) when is_binary(text) or is_list(text),
+    do: table_heading(doc, {text, []}, box)
+
+  defp table_heading(_, _, _),
+    do: raise(ArgumentError, "expected heading text or {text, options}")
+
+  defp start_table(doc, t, first_row_height) do
+    needed = t.heading.height + t.header_height + first_row_height
+
+    if needed > capacity(doc) + 1.0e-8,
+      do: raise(ArgumentError, "table heading and header must fit on one page")
+
+    doc = ensure_room(doc, needed)
+
+    doc =
+      Enum.reduce(t.heading.lines, doc, fn line, page ->
+        style = t.heading.style
+
+        page =
+          draw_text_line(
+            page,
+            line,
+            style,
+            page.left,
+            page.cursor + style.size,
+            Enum.sum(t.widths)
+          )
+
+        %{page | cursor: page.cursor + style.leading}
+      end)
+
+    draw_header(doc, t)
+  end
+
+  defp prepare(doc, cells, widths, style, pad) do
     columns =
-      Enum.zip_with(cells, widths, fn value, w -> lines(to_string(value), w - 2 * pad, style) end)
+      Enum.zip_with(cells, widths, fn value, w ->
+        # Keep String.Chars conversion for ordinary cells, including charlists and nested chardata.
+        if is_list(value) and Enum.any?(value, &is_tuple/1) do
+          fixed_lines(value, w - 2 * pad, style, doc)
+        else
+          lines(to_string(value), w - 2 * pad, style)
+        end
+      end)
 
     %{columns: columns, count: columns |> Enum.map(&length/1) |> Enum.max()}
+  end
+
+  defp fixed_lines(text, box, style, doc) do
+    lines = text |> paragraph_lines(box, style, doc) |> Enum.to_list()
+    if :page_break in lines, do: raise(ArgumentError, "form feeds cannot occur inside table text")
+    lines
   end
 
   defp ensure_room(doc, height),
@@ -349,7 +437,7 @@ defmodule Scribex.Layout do
 
         {d, _} =
           Enum.reduce(lines, {d, y + t.pad + style.size}, fn glyphs, {d, baseline} ->
-            {draw(d, glyphs, style, x + t.pad, baseline, width - 2 * t.pad),
+            {draw_text_line(d, glyphs, style, x + t.pad, baseline, width - 2 * t.pad),
              baseline + style.leading}
           end)
 

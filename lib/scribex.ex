@@ -27,6 +27,7 @@ defmodule Scribex do
             finished: [],
             output: nil,
             ops: [],
+            links: [],
             fonts: %{},
             images: %{},
             used: %{},
@@ -38,7 +39,9 @@ defmodule Scribex do
   @opaque t :: %__MODULE__{}
   @type source :: t() | String.t()
   @type span ::
-          String.t() | {String.t(), [font: atom(), color: String.t() | {byte(), byte(), byte()}]}
+          String.t()
+          | {String.t(),
+             [font: atom(), color: String.t() | {byte(), byte(), byte()}, link: String.t()]}
   @type path_command ::
           {:move_to, number(), number()}
           | {:line_to, number(), number()}
@@ -162,7 +165,7 @@ defmodule Scribex do
 
   @doc """
   Flow a string or a list of inline spans as one paragraph. Spans are strings or
-  `{text, options}` pairs with optional `:font` and `:color` overrides. Each span
+  `{text, options}` pairs with optional `:font`, `:color`, and an absolute URI under `:link`. Each span
   inherits the paragraph style. An entire grapheme uses the style of its start.
 
   Set `:size`, `:leading`, `:width` and `:align` on the paragraph. Alignment
@@ -341,14 +344,17 @@ defmodule Scribex do
   pairs, optionally extended to {label, width, alignment}. Each row is a list of the same length. Cells wrap, headers repeat and
   rows stay together if they fit on a fresh page. Taller rows continue across
   pages. Accepts the paragraph style options except :width, plus :header_font,
-  :header_fill and :padding. Rows may be a stream.
+  :header_fill and :padding. Cells can contain the same styled spans as a paragraph.
+  Use `:heading` (text, spans, or `{text, paragraph_style_options}`) to keep a
+  section title on the page with the header and first row. If the first row is
+  too tall, its first fragment stays with the heading. Rows may be a stream.
   """
   def table(doc, columns, rows, opts \\ []) when is_list(columns) do
     Layout.table(
       doc,
       columns,
       rows,
-      Keyword.validate!(opts, @style_keys ++ [:header_font, :header_fill, :padding])
+      Keyword.validate!(opts, @style_keys ++ [:header_font, :header_fill, :padding, :heading])
     )
   end
 

@@ -11,11 +11,11 @@ defmodule Scribex.Writer do
 
     {kids, {_next, reversed}} =
       pages
-      |> Enum.map_reduce(objects, fn commands, objects ->
+      |> Enum.map_reduce(objects, fn {commands, links}, objects ->
         {stream_id, objects} = add(objects, stream(commands, doc.compress))
 
-        {page_id, objects} =
-          add(objects, page_object(ref(stream_id)))
+        {annots, objects} = annotations(links, objects)
+        {page_id, objects} = add(objects, page_object(ref(stream_id), annots))
 
         {[ref(page_id), " "], objects}
       end)
@@ -100,8 +100,28 @@ defmodule Scribex.Writer do
     stream(data, false, dict)
   end
 
-  defp page_object(contents),
-    do: ["<< /Type /Page /Parent 2 0 R /Contents ", contents, " >>"]
+  defp page_object(contents, annots),
+    do: ["<< /Type /Page /Parent 2 0 R /Contents ", contents, annots, " >>"]
+
+  defp annotations([], objects), do: {[], objects}
+
+  defp annotations(links, objects) do
+    {refs, objects} =
+      Enum.map_reduce(Enum.reverse(links), objects, fn {uri, rect}, acc ->
+        annotation = [
+          "<< /Type /Annot /Subtype /Link /Rect [",
+          Enum.map_join(rect, " ", &Layout.number/1),
+          "] /Border [0 0 0] /A << /S /URI /URI <",
+          Base.encode16(uri),
+          "> >> >>"
+        ]
+
+        {id, acc} = add(acc, annotation)
+        {[ref(id), " "], acc}
+      end)
+
+    {[" /Annots [", refs, "]"], objects}
+  end
 
   defp roots(doc, kids, resources, images) do
     tree = [
@@ -133,19 +153,19 @@ defmodule Scribex.Writer do
   end
 
   defp pages(doc) do
-    pages = Enum.reverse([doc.ops | doc.finished])
+    pages = Enum.reverse([{doc.ops, doc.links} | doc.finished])
 
     if doc.page_numbers do
       total = length(pages)
 
       pages
       |> Enum.with_index(1)
-      |> Enum.map_reduce(doc.used, fn {ops, index}, used ->
+      |> Enum.map_reduce(doc.used, fn {{ops, links}, index}, used ->
         number = number_page(%{doc | ops: [], used: used}, index, total)
-        {[page_commands(doc, ops), number.ops], number.used}
+        {{[page_commands(doc, ops), number.ops], links}, number.used}
       end)
     else
-      {Enum.map(pages, &page_commands(doc, &1)), doc.used}
+      {Enum.map(pages, fn {ops, links} -> {page_commands(doc, ops), links} end), doc.used}
     end
   end
 
@@ -163,7 +183,7 @@ defmodule Scribex.Writer do
     Layout.draw(doc, glyphs, style, doc.width - doc.left, doc.height - doc.top / 2 + 3, 0)
   end
 
-  # Page streams occupy consecutive object IDs from 4. The catalog, page tree,
+  # Page streams and annotations use IDs from 4. The catalog, page tree,
   # and metadata have reserved IDs 1..3 and can be emitted at the end.
   def write_stream!(path, doc, build) do
     temp = Path.join(Path.dirname(path), ".scribex-#{Base.url_encode64(:rand.bytes(16))}.tmp")
@@ -201,25 +221,32 @@ defmodule Scribex.Writer do
       {:error, reason} -> raise File.Error, reason: reason, action: "get position", path: out.path
     end
 
-    object = indirect(out.next, stream(page_commands(doc, doc.ops), doc.compress))
-    write_bytes!(out.io, object, out.path)
-    output = %{out | next: out.next + 1, offset: out.offset + IO.iodata_length(object)}
+    {content_id, objects} = add({out.next, []}, stream(page_commands(doc, doc.ops), doc.compress))
+    {annots, {next, reversed}} = annotations(doc.links, objects)
+    {body, offsets, offset} = pack(Enum.reverse(reversed), out.next, out.offset)
+    write_bytes!(out.io, body, out.path)
+    page = {content_id, annots, offsets}
 
     %{
       doc
-      | output: output,
-        finished: [out.offset | doc.finished],
+      | output: %{out | next: next, offset: offset},
+        finished: [page | doc.finished],
         ops: [],
+        links: [],
         cursor: Layout.body_top(doc)
     }
   end
 
   defp finish_stream(%{output: out} = doc) do
-    total = out.next - 4
+    pages = Enum.reverse(doc.finished)
+    total = length(pages)
 
     {kids, {objects, used}} =
-      Enum.map_reduce(1..total, {{out.next, []}, doc.used}, fn index, {objects, used} ->
-        content = ref(index + 3)
+      pages
+      |> Enum.with_index(1)
+      |> Enum.map_reduce({{out.next, []}, doc.used}, fn {{content_id, annots, _}, index},
+                                                        {objects, used} ->
+        content = ref(content_id)
 
         {contents, objects, used} =
           if doc.page_numbers do
@@ -230,13 +257,14 @@ defmodule Scribex.Writer do
             {content, objects, used}
           end
 
-        {id, objects} = add(objects, page_object(contents))
+        {id, objects} = add(objects, page_object(contents, annots))
         {[ref(id), " "], {objects, used}}
       end)
 
     {resources, images, {_next, reversed}} = resources(doc, used, objects)
     roots = roots(doc, kids, resources, images)
-    tail = serialize_tail(roots, Enum.reverse(reversed), Enum.reverse(doc.finished), out.offset)
+    offsets = Enum.flat_map(pages, &elem(&1, 2))
+    tail = serialize_tail(roots, Enum.reverse(reversed), offsets, out.offset)
     write_bytes!(out.io, tail, out.path)
   end
 

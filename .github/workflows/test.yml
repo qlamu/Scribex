@@ -2,13 +2,22 @@ name: Test
 on: [push, pull_request]
 jobs:
   test:
+    name: Elixir ${{ matrix.elixir }} / OTP ${{ matrix.otp }}
     runs-on: ubuntu-22.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - elixir: '1.15.8'
+            otp: '25.3'
+          - elixir: '1.18.4'
+            otp: '27.3.4'
     steps:
       - uses: actions/checkout@v4
       - uses: erlef/setup-beam@v1
         with:
-          elixir-version: '1.15.8'
-          otp-version: '25.3'
+          elixir-version: ${{ matrix.elixir }}
+          otp-version: ${{ matrix.otp }}
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'

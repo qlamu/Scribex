@@ -23,11 +23,27 @@ defmodule Scribex.InlineText do
     end)
   end
 
+  def uri!(uri) when is_binary(uri) do
+    case URI.new(uri) do
+      {:ok, %URI{scheme: scheme, host: host}}
+      when scheme in ["http", "https"] and host in [nil, ""] ->
+        raise ArgumentError, "HTTP links need a host"
+
+      {:ok, %URI{scheme: scheme}} when is_binary(scheme) ->
+        uri
+
+      _ ->
+        raise ArgumentError, "link must be an absolute URI"
+    end
+  end
+
+  def uri!(_), do: raise(ArgumentError, "link must be an absolute URI")
+
   defp span!(text) when is_binary(text), do: {text, []}
 
   defp span!({text, opts}) when is_binary(text) and is_list(opts) do
     unless Keyword.keyword?(opts), do: raise(ArgumentError, "span styles must be a keyword list")
-    {text, Keyword.validate!(opts, [:font, :color])}
+    {text, Keyword.validate!(opts, [:font, :color, :link])}
   end
 
   defp span!(_), do: raise(ArgumentError, "expected a string or {text, style_options} span")

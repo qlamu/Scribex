@@ -7,9 +7,10 @@ destinations = ~w(Bordeaux Dijon Grenoble Lille Lyon Nantes Orléans Rennes Roue
 rows =
   for n <- 1..36 do
     date = Date.add(~D[2026-12-01], div(n - 1, 3))
+    reference = "EXP-" <> String.pad_leading(to_string(2400 + n), 5, "0")
 
     [
-      "EXP-" <> String.pad_leading(to_string(2400 + n), 5, "0"),
+      [{reference, color: "#15574F", link: "https://example.com/shipments/#{reference}"}],
       Calendar.strftime(date, "%d/%m"),
       Enum.at(destinations, rem(n - 1, 10)),
       2 + rem(n * 7, 13)
@@ -38,14 +39,12 @@ doc =
        end}
   )
   |> PDF.paragraph("Du 1 au 12 décembre 2026", size: 12, color: "#435A64", leading: 26)
-  |> PDF.paragraph("36 expéditions  •  #{Enum.sum(Enum.map(rows, &List.last/1))} colis",
-    font: :helvetica_bold,
-    size: 11,
-    leading: 24
-  )
   |> PDF.table(
     [{"Bordereau", 145}, {"Date", 80}, {"Destination", 179}, {"Colis", 94, :right}],
     rows,
+    heading:
+      {"36 expéditions  •  #{Enum.sum(Enum.map(rows, &List.last/1))} colis",
+       size: 11, leading: 24},
     header_fill: "#15574F",
     size: 10.5,
     leading: 15,
