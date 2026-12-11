@@ -1,6 +1,6 @@
-defmodule SimplePDF.QRCodeTest do
+defmodule Scribex.QRCodeTest do
   use ExUnit.Case, async: true
-  alias SimplePDF.QRCode
+  alias Scribex.QRCode
 
   # Independent module-grid checksums from ReportLab, one per possible mask.
   test "matches reference matrices across encoding modes and correction levels" do
@@ -41,12 +41,12 @@ defmodule SimplePDF.QRCodeTest do
 
   test "PDF rectangles reconstruct each module with the correct orientation and white margin" do
     symbol = QRCode.encode!(<<0, 255, 1, 128>>)
-    d = SimplePDF.new(size: {240, 180}, compress: false)
-    result = SimplePDF.qr_code(d, 10, 20, symbol, module_size: 2)
-    pdf = SimplePDF.render(result)
+    d = Scribex.new(size: {240, 180}, compress: false)
+    result = Scribex.qr_code(d, 10, 20, symbol, module_size: 2)
+    pdf = Scribex.render(result)
 
     assert pdf ==
-             SimplePDF.render(SimplePDF.qr_code(d, 10, 20, <<0, 255, 1, 128>>, module_size: 2))
+             Scribex.render(Scribex.qr_code(d, 10, 20, <<0, 255, 1, 128>>, module_size: 2))
 
     assert pdf =~ "q 2 0 0 2 10 102 cm\n1 g 0 0 29 29 re f\n"
     refute pdf =~ "/Subtype /Image"
@@ -71,7 +71,7 @@ defmodule SimplePDF.QRCodeTest do
   end
 
   test "rejects invalid or incompatible options" do
-    d = SimplePDF.new()
+    d = Scribex.new()
 
     for opts <- [
           [version: 0],
@@ -80,7 +80,7 @@ defmodule SimplePDF.QRCodeTest do
           [scale: 3],
           [module_size: 0]
         ] do
-      assert_raise ArgumentError, fn -> SimplePDF.qr_code(d, 0, 0, "QR", opts) end
+      assert_raise ArgumentError, fn -> Scribex.qr_code(d, 0, 0, "QR", opts) end
     end
 
     assert_raise ArgumentError, ~r/capacity/, fn ->
@@ -88,6 +88,6 @@ defmodule SimplePDF.QRCodeTest do
     end
 
     symbol = QRCode.encode!("QR")
-    assert_raise ArgumentError, fn -> SimplePDF.qr_code(d, 0, 0, symbol, version: 2) end
+    assert_raise ArgumentError, fn -> Scribex.qr_code(d, 0, 0, symbol, version: 2) end
   end
 end

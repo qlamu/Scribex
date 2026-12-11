@@ -1,6 +1,6 @@
-defmodule SimplePDF.Writer do
+defmodule Scribex.Writer do
   @moduledoc false
-  alias SimplePDF.{Font, Layout}
+  alias Scribex.{Font, Layout}
 
   @header <<"%PDF-1.4\n%", 226, 227, 207, 211, "\n">>
 
@@ -166,7 +166,7 @@ defmodule SimplePDF.Writer do
   # Page streams occupy consecutive object IDs from 4. The catalog, page tree,
   # and metadata have reserved IDs 1..3 and can be emitted at the end.
   def write_stream!(path, doc, build) do
-    temp = Path.join(Path.dirname(path), ".simple_pdf-#{Base.url_encode64(:rand.bytes(16))}.tmp")
+    temp = Path.join(Path.dirname(path), ".scribex-#{Base.url_encode64(:rand.bytes(16))}.tmp")
     io = File.open!(temp, [:write, :exclusive, :raw, :binary])
 
     try do
@@ -175,7 +175,7 @@ defmodule SimplePDF.Writer do
         output = %{io: io, path: temp, next: 4, offset: byte_size(@header)}
 
         case build.(%{doc | output: output}) do
-          %SimplePDF{output: %{io: ^io}} = built ->
+          %Scribex{output: %{io: ^io}} = built ->
             finish_stream(flush_page(built))
 
           _ ->
@@ -326,7 +326,7 @@ defmodule SimplePDF.Writer do
     [
       "/CIDInit /ProcSet findresource begin\n12 dict begin\nbegincmap\n",
       "/CIDSystemInfo << /Registry (Adobe) /Ordering (UCS) /Supplement 0 >> def\n",
-      "/CMapName /SimplePDF-UCS def\n/CMapType 2 def\n1 begincodespacerange\n<0000> <FFFF>\nendcodespacerange\n",
+      "/CMapName /Scribex-UCS def\n/CMapType 2 def\n1 begincodespacerange\n<0000> <FFFF>\nendcodespacerange\n",
       blocks,
       "endcmap\nCMapName currentdict /CMap defineresource pop\nend\nend\n"
     ]

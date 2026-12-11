@@ -1,4 +1,4 @@
-defmodule SimplePDF.TrueType do
+defmodule Scribex.TrueType do
   @moduledoc false
   import Bitwise
 

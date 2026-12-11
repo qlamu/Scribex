@@ -1,6 +1,6 @@
-defmodule SimplePDF.Code128Test do
+defmodule Scribex.Code128Test do
   use ExUnit.Case, async: true
-  alias SimplePDF.Code128
+  alias Scribex.Code128
 
   test "start, weighted checksum and stop for text, controls and digit pairs" do
     assert Code128.encode!("AIM").codewords == [104, 33, 41, 45, 45, 106]
@@ -19,13 +19,13 @@ defmodule SimplePDF.Code128Test do
   test "vector geometry includes both quiet zones and the stop's final bar" do
     symbol = Code128.encode!("AIM")
     assert symbol.modules == 88
-    doc = SimplePDF.new(size: {200, 150}, compress: false)
-    result = SimplePDF.code128(doc, 20, 15, symbol, height: 30, module_width: 1.5)
-    pdf = SimplePDF.render(result)
+    doc = Scribex.new(size: {200, 150}, compress: false)
+    result = Scribex.code128(doc, 20, 15, symbol, height: 30, module_width: 1.5)
+    pdf = Scribex.render(result)
 
     assert pdf ==
-             SimplePDF.render(
-               SimplePDF.code128(doc, 20, 15, "AIM", height: 30, module_width: 1.5)
+             Scribex.render(
+               Scribex.code128(doc, 20, 15, "AIM", height: 30, module_width: 1.5)
              )
 
     assert pdf =~ "q 1.5 0 0 30 20 105 cm\n1 g 0 0 88 1 re f\n0 g\n"
@@ -34,7 +34,7 @@ defmodule SimplePDF.Code128Test do
     assert length(:binary.matches(pdf, " 1 re\n")) == 19
     refute pdf =~ "/Subtype /Image"
     refute pdf =~ "/Subtype /Type1"
-    assert SimplePDF.render(doc) != pdf
+    assert Scribex.render(doc) != pdf
   end
 
   test "invalid payloads and dimensions fail explicitly" do
@@ -42,7 +42,7 @@ defmodule SimplePDF.Code128Test do
         do: assert_raise(ArgumentError, fn -> Code128.encode!(data) end)
 
     for opts <- [[height: 0], [module_width: -1], [scale: 2]] do
-      assert_raise ArgumentError, fn -> SimplePDF.code128(SimplePDF.new(), 0, 0, "X", opts) end
+      assert_raise ArgumentError, fn -> Scribex.code128(Scribex.new(), 0, 0, "X", opts) end
     end
   end
 end

@@ -1,5 +1,5 @@
 # mix run examples/dispatch.exs /tmp/dispatch.pdf
-alias SimplePDF, as: PDF
+alias Scribex, as: PDF
 
 [path] = System.argv()
 destinations = ~w(Bordeaux Dijon Grenoble Lille Lyon Nantes Orléans Rennes Rouen Toulouse)

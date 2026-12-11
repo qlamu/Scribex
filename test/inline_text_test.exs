@@ -1,6 +1,6 @@
-defmodule SimplePDF.InlineTextTest do
+defmodule Scribex.InlineTextTest do
   use ExUnit.Case, async: true
-  alias SimplePDF, as: PDF
+  alias Scribex, as: PDF
 
   test "adjacent plain spans preserve Unicode normalization, whitespace, and page breaks" do
     doc = PDF.new(compress: false)

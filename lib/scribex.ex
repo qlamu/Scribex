@@ -1,21 +1,21 @@
-defmodule SimplePDF do
+defmodule Scribex do
   @moduledoc """
   A dependency-free PDF 1.4 writer for Elixir. Build a document with a pipeline,
   render it to a binary, or pass plain text directly to `write!/2`.
 
       doc =
-        SimplePDF.new(title: "Relevé de décembre")
-        |> SimplePDF.paragraph("Relevé de décembre", font: :helvetica_bold, size: 22)
-        |> SimplePDF.table([{"Article", 260}, {"Total", 100}], [["Café", "125 €"]])
+        Scribex.new(title: "Relevé de décembre")
+        |> Scribex.paragraph("Relevé de décembre", font: :helvetica_bold, size: 22)
+        |> Scribex.table([{"Article", 260}, {"Total", 100}], [["Café", "125 €"]])
 
-      SimplePDF.write!("releve.pdf", doc)
+      Scribex.write!("releve.pdf", doc)
 
   Coordinates are points from the top left. Flow starts below the top margin and any header.
   Paragraphs and tables advance the cursor and paginate. Positioned primitives
   leave the cursor in place and may intentionally draw outside the page.
   """
 
-  alias SimplePDF.{Font, JPEG, Layout, PNG, TrueType, Writer}
+  alias Scribex.{Font, JPEG, Layout, PNG, TrueType, Writer}
 
   defstruct width: 595.28,
             height: 841.89,
@@ -262,36 +262,36 @@ defmodule SimplePDF do
 
   @doc """
   Draw a vector Code 128 barcode at the top-left (x, y). Accepts ASCII data or
-  a precomputed `SimplePDF.Code128` symbol. The width is the symbol's module
+  a precomputed `Scribex.Code128` symbol. The width is the symbol's module
   count times `:module_width` (default 1.2 pt). Height defaults to 40 pt.
   Both quiet zones are included in the painted white background.
   """
-  @spec code128(t(), number(), number(), binary() | SimplePDF.Code128.t(), keyword()) :: t()
+  @spec code128(t(), number(), number(), binary() | Scribex.Code128.t(), keyword()) :: t()
   def code128(doc, x, y, data, opts \\ []) when is_number(x) and is_number(y) do
     symbol =
       case data do
-        %SimplePDF.Code128{} -> data
-        _ -> SimplePDF.Code128.encode!(data)
+        %Scribex.Code128{} -> data
+        _ -> Scribex.Code128.encode!(data)
       end
 
-    SimplePDF.Code128.draw(doc, x, y, symbol, opts)
+    Scribex.Code128.draw(doc, x, y, symbol, opts)
   end
 
   @doc """
   Draw a vector QR Code at the top-left (x, y), including a white margin of
   four modules on each side. Accepts a binary or a precomputed QRCode symbol.
   Set `:module_size` in points (default 3). For a binary payload you may also
-  pass `:error_correction` and `:version` as in `SimplePDF.QRCode.encode!/2`.
+  pass `:error_correction` and `:version` as in `Scribex.QRCode.encode!/2`.
   """
-  @spec qr_code(t(), number(), number(), binary() | SimplePDF.QRCode.t(), keyword()) :: t()
+  @spec qr_code(t(), number(), number(), binary() | Scribex.QRCode.t(), keyword()) :: t()
   def qr_code(doc, x, y, data, opts \\ []) when is_number(x) and is_number(y) do
     case data do
-      %SimplePDF.QRCode{} = symbol ->
-        SimplePDF.QRCode.draw(doc, x, y, symbol, opts)
+      %Scribex.QRCode{} = symbol ->
+        Scribex.QRCode.draw(doc, x, y, symbol, opts)
 
       data when is_binary(data) ->
         {drawing, encoding} = Keyword.split(opts, [:module_size])
-        SimplePDF.QRCode.draw(doc, x, y, SimplePDF.QRCode.encode!(data, encoding), drawing)
+        Scribex.QRCode.draw(doc, x, y, Scribex.QRCode.encode!(data, encoding), drawing)
     end
   end
 

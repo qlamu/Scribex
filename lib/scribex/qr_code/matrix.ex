@@ -1,4 +1,4 @@
-defmodule SimplePDF.QRCode.Matrix do
+defmodule Scribex.QRCode.Matrix do
   @moduledoc false
   import Bitwise
 

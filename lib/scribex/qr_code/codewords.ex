@@ -1,4 +1,4 @@
-defmodule SimplePDF.QRCode.Codewords do
+defmodule Scribex.QRCode.Codewords do
   @moduledoc false
   import Bitwise
 

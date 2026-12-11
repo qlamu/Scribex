@@ -1,6 +1,6 @@
-defmodule SimplePDFTest do
+defmodule ScribexTest do
   use ExUnit.Case, async: true
-  alias SimplePDF, as: PDF
+  alias Scribex, as: PDF
 
   defp count(pdf, bytes), do: length(:binary.matches(pdf, bytes))
   defp fixture(name), do: File.read!(Path.join([__DIR__, "fixtures", name <> ".ttf"]))

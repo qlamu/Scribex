@@ -1,11 +1,11 @@
-defmodule SimplePDF.QRCode do
+defmodule Scribex.QRCode do
   @moduledoc """
   QR Code Model 2 symbols, versions 1 to 40. Uses one numeric, alphanumeric or
   byte segment and evaluates all eight masks. Non-ASCII UTF-8 text carries an
   ECI 26 designator. Other binaries are encoded as raw bytes.
   """
-  alias SimplePDF.Layout
-  alias SimplePDF.QRCode.{Codewords, Matrix}
+  alias Scribex.Layout
+  alias Scribex.QRCode.{Codewords, Matrix}
   @quiet 4
   @enforce_keys [:rows, :version, :mask, :modules, :error_correction]
   defstruct @enforce_keys

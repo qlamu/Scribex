@@ -1,6 +1,6 @@
-defmodule SimplePDF.Layout do
+defmodule Scribex.Layout do
   @moduledoc false
-  alias SimplePDF.{Font, InlineText}
+  alias Scribex.{Font, InlineText}
 
   def number(n) when is_integer(n), do: Integer.to_string(n)
   def number(n) when is_float(n), do: :erlang.float_to_binary(n, [:compact, decimals: 5])
@@ -24,7 +24,7 @@ defmodule SimplePDF.Layout do
   def new_page(%{output: nil} = doc),
     do: %{doc | finished: [doc.ops | doc.finished], ops: [], cursor: body_top(doc)}
 
-  def new_page(doc), do: SimplePDF.Writer.flush_page(doc)
+  def new_page(doc), do: Scribex.Writer.flush_page(doc)
   def op(doc, command), do: %{doc | ops: [command | doc.ops]}
   def width(doc), do: doc.width - 2 * doc.left
   def body_top(doc), do: doc.top + elem(doc.header, 0)
@@ -305,7 +305,7 @@ defmodule SimplePDF.Layout do
   def draw_positioned(page, y, draw, name) do
     drawn = draw.(page, page.left, y)
 
-    unless is_struct(drawn, SimplePDF) and drawn.cursor == page.cursor and
+    unless is_struct(drawn, Scribex) and drawn.cursor == page.cursor and
              drawn.finished === page.finished and drawn.output === page.output,
            do: raise(ArgumentError, "#{name} must return the page with only positioned drawing")
 

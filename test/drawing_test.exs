@@ -1,6 +1,6 @@
-defmodule SimplePDF.DrawingTest do
+defmodule Scribex.DrawingTest do
   use ExUnit.Case, async: true
-  alias SimplePDF, as: PDF
+  alias Scribex, as: PDF
 
   test "closed vector paths use top-left coordinates and keep the flow cursor in place" do
     doc = PDF.new(size: {120, 80}, margin: 10, compress: false)

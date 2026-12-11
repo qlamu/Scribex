@@ -1,6 +1,6 @@
-defmodule SimplePDF.InlineText do
+defmodule Scribex.InlineText do
   @moduledoc false
-  alias SimplePDF.Font
+  alias Scribex.Font
 
   # Resolve styles once per span. Read graphemes across the joined text so a
   # boundary inside CRLF or a decomposed character cannot change its meaning.

@@ -1,7 +1,7 @@
-defmodule SimplePDF.PNG do
+defmodule Scribex.PNG do
   @moduledoc false
   import Bitwise
-  alias SimplePDF.PNG.Scanlines
+  alias Scribex.PNG.Scanlines
 
   @channels %{0 => 1, 2 => 3, 3 => 1, 4 => 2, 6 => 4}
   @depths %{0 => [1, 2, 4, 8, 16], 2 => [8, 16], 3 => [1, 2, 4, 8], 4 => [8, 16], 6 => [8, 16]}

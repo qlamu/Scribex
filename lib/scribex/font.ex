@@ -1,6 +1,6 @@
-defmodule SimplePDF.Font do
+defmodule Scribex.Font do
   @moduledoc false
-  alias SimplePDF.{Metrics, TrueType}
+  alias Scribex.{Metrics, TrueType}
 
   @names %{
     courier: "Courier",

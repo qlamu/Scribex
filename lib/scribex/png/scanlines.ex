@@ -1,4 +1,4 @@
-defmodule SimplePDF.PNG.Scanlines do
+defmodule Scribex.PNG.Scanlines do
   @moduledoc false
   import Bitwise
 

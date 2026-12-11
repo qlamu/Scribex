@@ -11,10 +11,10 @@ rows =
   end
 
 build = fn doc ->
-  SimplePDF.table(doc, [{"Reference", 130}, {"Description", 230}, {"Units", 90, :right}], rows)
+  Scribex.table(doc, [{"Reference", 130}, {"Description", 230}, {"Units", 90, :right}], rows)
 end
 
 case mode do
-  "buffered" -> SimplePDF.write!(path, build.(SimplePDF.new(page_numbers: true)))
-  "stream" -> SimplePDF.write_stream!(path, [page_numbers: true], build)
+  "buffered" -> Scribex.write!(path, build.(Scribex.new(page_numbers: true)))
+  "stream" -> Scribex.write_stream!(path, [page_numbers: true], build)
 end

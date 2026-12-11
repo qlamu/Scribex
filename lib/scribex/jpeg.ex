@@ -1,4 +1,4 @@
-defmodule SimplePDF.JPEG do
+defmodule Scribex.JPEG do
   @moduledoc false
 
   # JPEG frame headers provide the dimensions without decoding image pixels.

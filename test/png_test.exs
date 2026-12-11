@@ -1,7 +1,7 @@
-defmodule SimplePDF.PNGTest do
+defmodule Scribex.PNGTest do
   use ExUnit.Case, async: true
-  alias SimplePDF, as: PDF
-  alias SimplePDF.PNG
+  alias Scribex, as: PDF
+  alias Scribex.PNG
 
   defp chunk(name, data) do
     <<byte_size(data)::32, name::binary, data::binary, :erlang.crc32([name, data])::32>>

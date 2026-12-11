@@ -1,13 +1,15 @@
-# SimplePDF
+# Scribex
 
 Generate PDF 1.4 documents directly in Elixir. The library uses Elixir 1.15+ and Erlang/OTP, including the built-in zlib compressor. There are no Hex dependencies, native extensions, network calls, or renderer processes.
 
+When upgrading from SimplePDF, change the Mix dependency name from `:simple_pdf` to `:scribex` and replace the `SimplePDF` module prefix with `Scribex`.
+
 ## Getting started
 
-From the repository root, run `iex -S mix` and paste the example below. To use the library from another Mix project, add `{:simple_pdf, path: "/path/to/expdf"}` to its dependencies, replacing the path with the directory containing this repository’s `mix.exs`.
+From the repository root, run `iex -S mix` and paste the example below. To use the library from another Mix project, add `{:scribex, path: "/path/to/checkout"}` to its dependencies, replacing the path with the directory containing this repository’s `mix.exs`.
 
 ```elixir
-alias SimplePDF, as: PDF
+alias Scribex, as: PDF
 
 doc =
   PDF.new(title: "Devis — décembre", author: "Studio", page_numbers: true)
@@ -62,7 +64,7 @@ doc =
 Use `flow_block/3` after a paragraph or table to reserve space for positioned graphics. The callback receives the top-left corner, on a fresh page if the block needs one. Include any desired spacing in the height.
 
 ```elixir
-symbol = SimplePDF.QRCode.encode!("EXP-00123456")
+symbol = Scribex.QRCode.encode!("EXP-00123456")
 
 doc = PDF.flow_block(doc, symbol.modules * 2 + 6, fn page, x, y ->
   PDF.qr_code(page, x, y, symbol, module_size: 2)
@@ -119,9 +121,9 @@ To compare peak resident memory, run `mix compile` first, then time `mix run ben
 ## Vector Code 128 barcodes
 
 ```elixir
-symbol = SimplePDF.Code128.encode!("EXP-00123456")
-doc = SimplePDF.new() |> SimplePDF.code128(48, 60, symbol, module_width: 1.5, height: 44)
-SimplePDF.write!("label.pdf", doc)
+symbol = Scribex.Code128.encode!("EXP-00123456")
+doc = Scribex.new() |> Scribex.code128(48, 60, symbol, module_width: 1.5, height: 44)
+Scribex.write!("label.pdf", doc)
 ```
 
 You can also pass the ASCII payload directly to `code128/5`. The top-left position includes a white quiet zone of ten modules on each side. Reserve `symbol.modules * module_width` points horizontally and `height` points vertically. The writer fills PDF rectangles and leaves the flow cursor in place.
@@ -132,15 +134,15 @@ Encoding accepts nonempty 7-bit ASCII, preserves leading zeros, selects among se
 
 ```elixir
 doc =
-  SimplePDF.new()
-  |> SimplePDF.qr_code(48, 60, "Réception à Lyon", module_size: 3, error_correction: :q)
+  Scribex.new()
+  |> Scribex.qr_code(48, 60, "Réception à Lyon", module_size: 3, error_correction: :q)
 
-SimplePDF.write!("qr-label.pdf", doc)
+Scribex.write!("qr-label.pdf", doc)
 ```
 
 The position is the top-left corner of the white square, including a quiet zone of four modules on each edge. Each module is `module_size` points wide and high (default 3). The writer fills horizontal runs of dark modules with PDF rectangles and keeps the flow cursor in place.
 
-Use `SimplePDF.QRCode.encode!(payload, error_correction: :q)` to precompute a symbol. Its printed side is `symbol.modules * module_size` points. Pass the symbol directly to `qr_code/5` to reuse it across pages.
+Use `Scribex.QRCode.encode!(payload, error_correction: :q)` to precompute a symbol. Its printed side is `symbol.modules * module_size` points. Pass the symbol directly to `qr_code/5` to reuse it across pages.
 
 The encoder selects a numeric, alphanumeric or byte segment, evaluates eight masks, and chooses the smallest Model 2 version that fits that segment. Set `:version` to an integer from 1 to 40 for fixed-size labels. Correction levels are `:l`, `:m` (default), `:q` and `:h`. Non-ASCII UTF-8 text includes its encoding declaration (ECI 26). Binary payloads are preserved byte for byte. An oversized payload raises `ArgumentError`.
 

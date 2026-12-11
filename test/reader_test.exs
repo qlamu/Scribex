@@ -1,6 +1,6 @@
-defmodule SimplePDF.ReaderTest do
+defmodule Scribex.ReaderTest do
   use ExUnit.Case, async: true
-  alias SimplePDF, as: PDF
+  alias Scribex, as: PDF
 
   @tag :reader
   @tag :tmp_dir

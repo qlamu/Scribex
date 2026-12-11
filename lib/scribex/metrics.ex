@@ -1,4 +1,4 @@
-defmodule SimplePDF.Metrics do
+defmodule Scribex.Metrics do
   @moduledoc false
   # Standard Type 1 advance widths in thousandths of an em, indexed by WinAnsi byte minus 32.
   @helvetica """

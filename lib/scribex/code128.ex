@@ -1,10 +1,10 @@
-defmodule SimplePDF.Code128 do
+defmodule Scribex.Code128 do
   @moduledoc """
   Code 128 for nonempty ASCII binaries (bytes 0..127). The encoder selects
   between sets A, B and C, including one-character shifts, to minimize width.
   Input bytes are literal data. This API does not interpret GS1/FNC markers.
   """
-  alias SimplePDF.Layout
+  alias Scribex.Layout
 
   @enforce_keys [:codewords, :modules]
   defstruct [:codewords, :modules]
