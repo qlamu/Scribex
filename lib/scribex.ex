@@ -24,6 +24,7 @@ defmodule Scribex do
             header: {0, nil},
             footer: {0, nil},
             cursor: 48,
+            group: nil,
             finished: [],
             output: nil,
             ops: [],
@@ -48,6 +49,7 @@ defmodule Scribex do
           | {:curve_to, number(), number(), number(), number(), number(), number()}
           | :close
   @style_keys [:font, :size, :leading, :color, :align]
+  @paragraph_keys [:width, :keep_together, :keep_with_next, :orphans, :widows | @style_keys]
 
   @doc """
   Start a document. Options include `:size` (`:a4`, `:letter`, `:a4_landscape`
@@ -153,6 +155,40 @@ defmodule Scribex do
   @doc "Start another page with the document's page size and margins."
   def add_page(doc), do: Layout.new_page(doc)
 
+  @doc "Usable page width in points, excluding margins."
+  @spec content_width(t()) :: number()
+  def content_width(doc), do: Layout.width(doc)
+
+  @doc "Points available below the cursor, above the footer and bottom margin."
+  @spec remaining_height(t()) :: number()
+  def remaining_height(doc), do: max(0, Layout.remaining(doc))
+
+  @doc "Start a new page if fewer than the requested points remain. Leaves the space available."
+  @spec ensure_space(t(), number()) :: t()
+  def ensure_space(doc, height) when is_number(height) and height >= 0 do
+    if height > Layout.capacity(doc) + 1.0e-8,
+      do: raise(ArgumentError, "space exceeds the page body")
+
+    Layout.ensure_room(doc, height)
+  end
+
+  def ensure_space(_, _), do: raise(ArgumentError, "space must be nonnegative")
+
+  @doc "Advance by the given points, moving the entire gap to a fresh page if necessary."
+  @spec space(t(), number()) :: t()
+  def space(doc, height) do
+    page = ensure_space(doc, height)
+    %{page | cursor: page.cursor + height}
+  end
+
+  @doc """
+  Lay out a group of flow elements once and place it on one page. Use
+  `flow_block/3` for graphics relative to the group. A page break or a group
+  taller than the page body raises `ArgumentError`.
+  """
+  @spec keep_together(t(), (t() -> t())) :: t()
+  def keep_together(doc, build) when is_function(build, 1), do: Layout.keep_together(doc, build)
+
   @doc """
   Reserve a block of the given height, starting a fresh page if necessary.
   The callback receives the document and the top-left coordinates in points.
@@ -170,11 +206,24 @@ defmodule Scribex do
 
   Set `:size`, `:leading`, `:width` and `:align` on the paragraph. Alignment
   applies to each complete line. A newline starts a line and a form feed forces
-  a new page.
+  a new page. Use `:orphans` and `:widows` to request minimum line counts
+  before and after a break (default 1). Use `keep_together: true` to keep
+  the paragraph on one page, or `:keep_with_next` to leave a specified
+  number of points after the final line, for example below a heading.
   """
   @spec paragraph(t(), String.t() | [span()], keyword()) :: t()
   def paragraph(doc, text, opts \\ []) when is_binary(text) or is_list(text) do
-    Layout.paragraph(doc, text, Keyword.validate!(opts, [:width | @style_keys]))
+    Layout.paragraph(doc, text, Keyword.validate!(opts, @paragraph_keys))
+  end
+
+  @doc """
+  Measure wrapped text without drawing. Height is line count times leading,
+  excluding unused space at page breaks. Accepts the same text and options as `paragraph/3`.
+  """
+  @spec measure_paragraph(t(), String.t() | [span()], keyword()) ::
+          %{line_count: pos_integer(), height: number()}
+  def measure_paragraph(doc, text, opts \\ []) when is_binary(text) or is_list(text) do
+    Layout.measure_paragraph(doc, text, Keyword.validate!(opts, @paragraph_keys))
   end
 
   @doc "Return the advance width of a single line in points, using the same metrics as paragraph/3."
@@ -340,21 +389,47 @@ defmodule Scribex do
   defp image_info!(_), do: raise(ArgumentError, "expected JPEG or PNG image bytes")
 
   @doc """
-  Flow a table from the current cursor. Columns are {label, width_in_points}
-  pairs, optionally extended to {label, width, alignment}. Each row is a list of the same length. Cells wrap, headers repeat and
-  rows stay together if they fit on a fresh page. Taller rows continue across
-  pages. Accepts the paragraph style options except :width, plus :header_font,
-  :header_fill and :padding. Cells can contain the same styled spans as a paragraph.
+  Flow a table from the current cursor. Columns are `{label, width}` pairs,
+  optionally extended to `{label, width, alignment}`. Widths are points,
+  `:auto` (sampled content) or `{:flex, weight}` shares of the remaining width.
+  Cells wrap, headers repeat and rows stay together if they fit on a fresh
+  page. Taller rows continue across pages. Accepts `:font`, `:size`, `:leading`,
+  `:color`, `:align`, `:header_font`, `:header_fill` and `:padding`. Cells can
+  contain the same styled spans as a paragraph.
   Use `:heading` (text, spans, or `{text, paragraph_style_options}`) to keep a
   section title on the page with the header and first row. If the first row is
   too tall, its first fragment stays with the heading. Rows may be a stream.
+
+  Wrap a cell as `{value, options}` for `:background`, `:padding`, `:align`,
+  `:valign` (top, middle, bottom), `:colspan` or `:rowspan`. Omit covered cells.
+  Use `:striped` with a pair of colors, `:borders` (horizontal, vertical, all,
+  or none), `:border_color` and `:border_width`. Pass `:footer` for one total
+  or `:footer_rows` for multiple totals at the end. Use `:footer_fill` and
+  `:footer_font` to style them.
   """
   def table(doc, columns, rows, opts \\ []) when is_list(columns) do
-    Layout.table(
+    Scribex.Table.draw(
       doc,
       columns,
       rows,
-      Keyword.validate!(opts, @style_keys ++ [:header_font, :header_fill, :padding, :heading])
+      Keyword.validate!(
+        opts,
+        @style_keys ++
+          [
+            :header_font,
+            :header_fill,
+            :padding,
+            :heading,
+            :striped,
+            :borders,
+            :border_color,
+            :border_width,
+            :footer,
+            :footer_rows,
+            :footer_fill,
+            :footer_font
+          ]
+      )
     )
   end
 

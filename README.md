@@ -36,6 +36,31 @@ The original `PDF.render(text)` and `PDF.write!(path, text)` APIs produce A4 tex
 - PNGs can be grayscale, RGB, or indexed, including Adam7-interlaced images. Alpha channels, palette transparency, and transparent color keys blend against the underlying page. The writer compares color keys at the source precision and scales 16-bit samples to 8 bits for PDF 1.4. Animated PNGs use the default image. JPEGs retain their original 8-bit grayscale or RGB data.
 - `add_page/1` forces a page break. `new/1` accepts `:a4`, `:a4_landscape`, `:letter`, or a custom `{width, height}` under `:size`. Margins may be a number or a `{horizontal, vertical}` pair. Optional page numbers appear in the bottom margin.
 
+### Measuring and keeping content together
+
+`content_width/1` returns the usable width in points. `remaining_height/1` measures from the cursor to the start of the footer or bottom margin. `measure_paragraph/3` accepts strings and styled spans and uses the same wrapping as `paragraph/3`. Its `height` counts the lines times the leading, excluding unused space at page breaks. It leaves the cursor and PDF resources untouched.
+
+```elixir
+address = "Atelier du Canal\n12 rue des Lilas\n69002 Lyon"
+style = [width: 180, size: 10, leading: 14]
+%{line_count: 3, height: 42} = PDF.measure_paragraph(doc, address, style)
+
+doc =
+  doc
+  |> PDF.keep_together(fn group ->
+    group
+    |> PDF.paragraph("Ship to", font: :helvetica_bold)
+    |> PDF.space(4)
+    |> PDF.paragraph(address, style)
+  end)
+  |> PDF.space(12)
+```
+
+- `space/2` consumes a gap, moving the entire gap to a fresh page if needed. `ensure_space/2` starts a new page only when the requested space is unavailable and leaves it free for the next element.
+- `keep_together/2` lays out its callback once against a fresh page body, then places the group at the current cursor if it fits. Use `flow_block/3` for positioned graphics inside a group. Explicit page breaks and groups taller than the body raise `ArgumentError`.
+- For a single paragraph, `keep_together: true` requires the entire paragraph to fit on one page. Give a heading `keep_with_next: 28` to leave 28 points below its last line. Combine both options for a wrapped heading.
+- Set `orphans: 2, widows: 2` to request at least two lines before and after each automatic paragraph break. Both default to 1. Scribex relaxes these minima when they cannot fit on a full page. Form feeds force breaks.
+
 ### Inline paragraph styles
 
 Pass a list of strings and `{text, options}` spans to mix fonts and colors within a paragraph or table cell. Each span inherits the surrounding style and can override `:font`, `:color`, or both. Registered TrueType fonts work here too. Add `link: "https://…"` to make the visible text clickable. Each wrapped portion gets a link on its own page, aligned with the text. Supply an absolute URI and percent-encode spaces or non-ASCII characters in the target.
@@ -62,6 +87,32 @@ PDF.table(doc, [{"Shipment", 160}, {"Balance", 90, :right}], [
 ```
 
 Strings, numbers, and charlists are accepted as ordinary cells. Use newlines for explicit breaks inside cells. Row pagination respects the cell padding and each column’s alignment.
+
+### Sizing and styling tables
+
+```elixir
+columns = [{"Order", :auto}, {"Item", {:flex, 2}}, {"Units", 48, :right}, {"Price", {:flex, 1}, :right}]
+rows = [
+  [{"0142", rowspan: 2, valign: :middle}, "Notebook", 2, "10 €"],
+  ["Pencil", 1, "2 €"],
+  [{"Delivery", colspan: 3, background: "#E8F4F2", padding: 8}, "3 €"]
+]
+
+PDF.table(doc, columns, rows,
+  striped: {"#FFFFFF", "#F5F7FA"},
+  borders: :all, border_color: "#CCD5DA", border_width: 0.5,
+  footer_rows: [
+    [{"Subtotal", colspan: 3}, "15 €"],
+    [{"Total incl. tax", colspan: 3}, "18 €"]
+  ]
+)
+```
+
+Numeric widths are fixed points including padding. `:auto` sizes a column from its label, totals and the first 50 groups of body rows. Each ordinary row forms one group. Row spans join adjacent rows into a group. Scribex samples single-column cells, shrinks automatic widths when needed, then divides the remaining space among `{:flex, weight}` columns by weight, allowing for minimum glyph widths. Later rows wrap to these widths. A column must accommodate each glyph and its padding.
+
+Wrap a value or a list of styled spans in `{value, options}` to set `:align`, `:valign` (`:top`, `:middle`, `:bottom`), `:background` or `:padding`. A cell background overrides the stripe. Use positive integer `:colspan` and `:rowspan` values and omit the cells they cover. Body rows joined by a span stay together when possible. Oversized groups continue under repeated labels, retaining the original stripe colors.
+
+Choose `:horizontal` (default), `:vertical`, `:all` or `:none` for `:borders`. Use `footer: [{"Total", colspan: 3}, "18 €"]` for one total, or `:footer_rows` for several. Totals appear once, with the final body row when they fit together. Set `:footer_fill` and `:footer_font` to style them.
 
 ### Positioned graphics
 
@@ -119,7 +170,7 @@ The header starts at the top margin and the footer ends at the bottom margin. Pa
 
 ## Large reports
 
-`write_stream!/3` writes completed pages to a temporary file beside the destination, then renames it into place after the callback succeeds. Use a single document pipeline within the callback. Memory use includes the current page, shared resources, page references, and the largest row processed. Page totals are added during finalization.
+`write_stream!/3` writes completed pages to a temporary file beside the destination, then renames it into place after the callback succeeds. Use a single document pipeline within the callback. Memory use includes the current page, shared resources, page references, and the largest group of connected rows. Automatic widths buffer batches of up to 50 groups. Table totals require one group of lookahead. Rows are enumerated once. Page totals are added during finalization.
 
 ```elixir
 rows = Stream.map(1..10_000, fn n -> ["EXP-#{n}", n] end)

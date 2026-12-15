@@ -21,6 +21,9 @@ defmodule Scribex.Layout do
   def color(_),
     do: raise(ArgumentError, "expected #RRGGBB or an RGB tuple of integers from 0 to 255")
 
+  def new_page(%{group: group}) when not is_nil(group),
+    do: raise(ArgumentError, "keep_together group must fit on one page without page breaks")
+
   def new_page(%{output: nil} = doc),
     do: %{
       doc
@@ -145,24 +148,144 @@ defmodule Scribex.Layout do
     op(%{doc | used: Map.put(doc.used, key, {tag, state})}, command)
   end
 
-  def paragraph(doc, text, opts) do
+  # Build once against a fresh body, isolated from the streaming writer.
+  # Translate both page operations and annotation rectangles on placement.
+  def keep_together(doc, build) do
+    token = make_ref()
+    top = body_top(doc)
+    blank = %{doc | group: token, output: nil, finished: [], ops: [], links: [], cursor: top}
+    group = build.(blank)
+
+    unless is_struct(group, Scribex) and group.group == token,
+      do: raise(ArgumentError, "keep_together must return the supplied document pipeline")
+
+    height = group.cursor - top
+    page = ensure_room(doc, height)
+    shift = top - page.cursor
+
+    links =
+      Enum.map(group.links, fn {uri, [x, y, right, bottom]} ->
+        {uri, [x, y + shift, right, bottom + shift]}
+      end)
+
+    page = %{
+      page
+      | fonts: group.fonts,
+        used: group.used,
+        images: group.images,
+        links: links ++ page.links,
+        cursor: page.cursor + height
+    }
+
+    op(page, ["q 1 0 0 1 0 ", number(shift), " cm\n", Enum.reverse(group.ops), "Q\n"])
+  end
+
+  def measure_paragraph(doc, text, opts) do
+    {lines, style, _box} = paragraph_layout(doc, text, opts)
+    count = Enum.count(lines, &(&1 != :page_break))
+    %{line_count: count, height: count * style.leading}
+  end
+
+  defp paragraph_layout(doc, text, opts) do
     style = style(doc, opts)
     box = positive!(Keyword.get(opts, :width, width(doc)), :width)
+    reserve = Keyword.get(opts, :keep_with_next, 0)
 
-    if box > width(doc) or style.leading > capacity(doc),
+    unless is_number(reserve) and reserve >= 0,
+      do: raise(ArgumentError, "keep_with_next must be nonnegative points")
+
+    if box > width(doc) or style.leading + reserve > capacity(doc) + 1.0e-8,
       do: raise(ArgumentError, "paragraph does not fit the page")
 
-    text
-    |> paragraph_lines(box, style, doc)
-    |> Enum.reduce(doc, fn
-      :page_break, page ->
-        new_page(page)
+    for key <- [:orphans, :widows] do
+      count = Keyword.get(opts, key, 1)
 
-      glyphs, page ->
-        page = ensure_room(page, style.leading)
-        page = draw_text_line(page, glyphs, style, page.left, page.cursor + style.size, box)
-        %{page | cursor: page.cursor + style.leading}
-    end)
+      unless is_integer(count) and count >= 1,
+        do: raise(ArgumentError, "#{key} must be a positive integer")
+    end
+
+    unless is_boolean(Keyword.get(opts, :keep_together, false)),
+      do: raise(ArgumentError, "keep_together must be boolean")
+
+    {paragraph_lines(text, box, style, doc), style, box}
+  end
+
+  def paragraph(doc, text, opts) do
+    {lines, style, box} = paragraph_layout(doc, text, opts)
+    reserve = Keyword.get(opts, :keep_with_next, 0)
+    orphans = Keyword.get(opts, :orphans, 1)
+    widows = Keyword.get(opts, :widows, 1)
+
+    cond do
+      opts[:keep_together] ->
+        lines = Enum.to_list(lines)
+        height = length(lines) * style.leading + reserve
+
+        if :page_break in lines or height > capacity(doc) + 1.0e-8,
+          do: raise(ArgumentError, "keep_together paragraph must fit on one page")
+
+        draw_lines(ensure_room(doc, height), lines, style, box)
+
+      reserve == 0 and orphans == 1 and widows == 1 ->
+        Enum.reduce(lines, doc, fn
+          :page_break, page -> new_page(page)
+          line, page -> draw_flow_line(ensure_room(page, style.leading), line, style, box)
+        end)
+
+      true ->
+        rules = %{orphans: orphans, widows: widows, reserve: reserve}
+
+        {page, reversed} =
+          Enum.reduce(lines, {doc, []}, fn
+            :page_break, {page, acc} ->
+              page =
+                paginate(page, Enum.reverse(acc), length(acc), style, box, %{rules | reserve: 0})
+
+              {new_page(page), []}
+
+            line, {page, acc} ->
+              {page, [line | acc]}
+          end)
+
+        paginate(page, Enum.reverse(reversed), length(reversed), style, box, rules)
+    end
+  end
+
+  defp paginate(doc, lines, count, style, box, rules) do
+    available = remaining(doc) + 1.0e-8
+    fits = floor(available / style.leading)
+    height = count * style.leading + rules.reserve
+    # Leave enough lines for the next page. If the two minima cannot
+    # coexist, keep a short paragraph intact or make progress on a full page.
+    take = min(fits, count - rules.widows)
+
+    cond do
+      height <= available ->
+        draw_lines(doc, lines, style, box)
+
+      take < rules.orphans and doc.cursor > body_top(doc) ->
+        paginate(new_page(doc), lines, count, style, box, rules)
+
+      true ->
+        take = if take < rules.orphans, do: min(fits, max(1, count - 1)), else: take
+        {first, rest} = Enum.split(lines, take)
+        page = doc |> draw_lines(first, style, box) |> new_page()
+        paginate(page, rest, count - take, style, box, rules)
+    end
+  end
+
+  defp draw_lines(doc, lines, style, box),
+    do: Enum.reduce(lines, doc, &draw_flow_line(&2, &1, style, box))
+
+  def draw_flow_line(page, line, style, box) do
+    page = draw_text_line(page, line, style, page.left, page.cursor + style.size, box)
+    %{page | cursor: page.cursor + style.leading}
+  end
+
+  def fixed_lines(text, box, style, doc) do
+    lines = text |> paragraph_lines(box, style, doc) |> Enum.to_list()
+    if :page_break in lines, do: raise(ArgumentError, "form feeds cannot occur inside table text")
+    lines
   end
 
   defp paragraph_lines(text, box, style, _) when is_binary(text) do
@@ -198,7 +321,7 @@ defmodule Scribex.Layout do
   defp aligned_x(x, box, glyphs, %{align: :center, size: size}),
     do: x + (box - advance(glyphs, size)) / 2
 
-  defp draw_text_line(doc, [{_, {_, _}, _} | _] = line, style, x, baseline, box) do
+  def draw_text_line(doc, [{_, {_, _}, _} | _] = line, style, x, baseline, box) do
     x = aligned_x(x, box, line, style)
 
     {doc, _} =
@@ -224,162 +347,11 @@ defmodule Scribex.Layout do
     doc
   end
 
-  defp draw_text_line(doc, line, style, x, baseline, box) do
+  def draw_text_line(doc, line, style, x, baseline, box) do
     draw(doc, line, style, x, baseline, box)
   end
 
-  def table(doc, columns, rows, opts) do
-    if columns == [], do: raise(ArgumentError, "table needs at least one column")
-
-    columns =
-      Enum.map(columns, fn
-        {label, w} -> {label, w, Keyword.get(opts, :align, :left)}
-        {label, w, align} when align in [:left, :right, :center] -> {label, w, align}
-        spec -> raise ArgumentError, "invalid column #{inspect(spec)}"
-      end)
-
-    titles = Enum.map(columns, &elem(&1, 0))
-    widths = Enum.map(columns, &elem(&1, 1))
-    pad = positive!(Keyword.get(opts, :padding, 5), :padding)
-
-    if Enum.any?(widths, &(not is_number(&1) or &1 <= pad * 2)) or
-         Enum.sum(widths) > width(doc) + 1.0e-8,
-       do: raise(ArgumentError, "column widths must fit the page and leave room for text")
-
-    body = style(doc, opts)
-
-    header =
-      style(
-        doc,
-        Keyword.merge(opts,
-          font:
-            Keyword.get(
-              opts,
-              :header_font,
-              if(is_map(body.font), do: body.key, else: :helvetica_bold)
-            ),
-          color: "#FFFFFF"
-        )
-      )
-
-    row = prepare(doc, titles, widths, header, pad)
-    heading = table_heading(doc, opts[:heading], Enum.sum(widths))
-    header_height = row.count * header.leading + 2 * pad
-
-    table = %{
-      heading: heading,
-      widths: widths,
-      alignments: Enum.map(columns, &elem(&1, 2)),
-      pad: pad,
-      body: body,
-      header: header,
-      labels: row,
-      header_height: header_height,
-      header_color: color(Keyword.get(opts, :header_fill, "#233C50"))
-    }
-
-    if header_height > capacity(doc),
-      do: raise(ArgumentError, "table header is taller than the page")
-
-    {doc, started?} =
-      rows
-      |> Stream.with_index(1)
-      |> Enum.reduce({doc, false}, fn {cells, index}, {d, started?} ->
-        unless is_list(cells) and length(cells) == length(widths),
-          do: raise(ArgumentError, "wrong cell count in row #{index}")
-
-        row = prepare(d, cells, widths, body, pad)
-        first_heading = if started?, do: 0, else: heading.height
-
-        full =
-          floor((capacity(d) - first_heading - header_height - 2 * pad + 1.0e-8) / body.leading)
-
-        if full < 1,
-          do:
-            raise(
-              ArgumentError,
-              "page needs room for the header and a row of text, including any section heading"
-            )
-
-        needed = min(full, row.count) * body.leading + 2 * pad
-
-        d =
-          cond do
-            not started? -> start_table(d, table, needed)
-            remaining(d) + 1.0e-8 < needed -> draw_header(new_page(d), table)
-            true -> d
-          end
-
-        {draw_fragments(d, row, table), true}
-      end)
-
-    if started?, do: doc, else: start_table(doc, table, 0)
-  end
-
-  defp table_heading(_, nil, _), do: %{height: 0, lines: []}
-
-  defp table_heading(doc, {text, opts}, box) when is_binary(text) or is_list(text) do
-    opts = Keyword.validate!(opts, [:font, :size, :color, :leading, :align])
-    style = style(doc, Keyword.merge([font: :helvetica_bold], opts))
-    lines = fixed_lines(text, box, style, doc)
-    %{height: length(lines) * style.leading, lines: lines, style: style}
-  end
-
-  defp table_heading(doc, text, box) when is_binary(text) or is_list(text),
-    do: table_heading(doc, {text, []}, box)
-
-  defp table_heading(_, _, _),
-    do: raise(ArgumentError, "expected heading text or {text, options}")
-
-  defp start_table(doc, t, first_row_height) do
-    needed = t.heading.height + t.header_height + first_row_height
-
-    if needed > capacity(doc) + 1.0e-8,
-      do: raise(ArgumentError, "table heading and header must fit on one page")
-
-    doc = ensure_room(doc, needed)
-
-    doc =
-      Enum.reduce(t.heading.lines, doc, fn line, page ->
-        style = t.heading.style
-
-        page =
-          draw_text_line(
-            page,
-            line,
-            style,
-            page.left,
-            page.cursor + style.size,
-            Enum.sum(t.widths)
-          )
-
-        %{page | cursor: page.cursor + style.leading}
-      end)
-
-    draw_header(doc, t)
-  end
-
-  defp prepare(doc, cells, widths, style, pad) do
-    columns =
-      Enum.zip_with(cells, widths, fn value, w ->
-        # Keep String.Chars conversion for ordinary cells, including charlists and nested chardata.
-        if is_list(value) and Enum.any?(value, &is_tuple/1) do
-          fixed_lines(value, w - 2 * pad, style, doc)
-        else
-          lines(to_string(value), w - 2 * pad, style)
-        end
-      end)
-
-    %{columns: columns, count: columns |> Enum.map(&length/1) |> Enum.max()}
-  end
-
-  defp fixed_lines(text, box, style, doc) do
-    lines = text |> paragraph_lines(box, style, doc) |> Enum.to_list()
-    if :page_break in lines, do: raise(ArgumentError, "form feeds cannot occur inside table text")
-    lines
-  end
-
-  defp ensure_room(doc, height),
+  def ensure_room(doc, height),
     do: if(remaining(doc) + 1.0e-8 < height, do: new_page(doc), else: doc)
 
   def flow_block(doc, height, draw) do
@@ -398,53 +370,6 @@ defmodule Scribex.Layout do
            do: raise(ArgumentError, "#{name} must return the page with only positioned drawing")
 
     drawn
-  end
-
-  defp draw_header(doc, t),
-    do: draw_row(doc, t.labels.columns, t.header_height, t.header, t, t.header_color)
-
-  defp draw_fragments(doc, row, t) do
-    fits = floor((remaining(doc) - 2 * t.pad + 1.0e-8) / t.body.leading)
-    count = min(row.count, fits)
-    {heads, tails} = row.columns |> Enum.map(&Enum.split(&1, count)) |> Enum.unzip()
-    doc = draw_row(doc, heads, count * t.body.leading + 2 * t.pad, t.body, t, nil)
-
-    if count == row.count,
-      do: doc,
-      else:
-        draw_fragments(
-          draw_header(new_page(doc), t),
-          %{columns: tails, count: row.count - count},
-          t
-        )
-  end
-
-  defp draw_row(doc, cells, height, style, t, fill) do
-    y = doc.cursor
-    w = Enum.sum(t.widths)
-
-    doc =
-      if fill,
-        do: paint(doc, rect_path(doc, doc.left, y, w, height), fill, nil, 1, nil),
-        else: doc
-
-    doc = line(doc, doc.left, y + height, doc.left + w, y + height, "0.78 0.81 0.83", 0.5)
-
-    {doc, _} =
-      Enum.zip([cells, t.widths, t.alignments])
-      |> Enum.reduce({doc, doc.left}, fn {lines, width, align}, {d, x} ->
-        style = %{style | align: align}
-
-        {d, _} =
-          Enum.reduce(lines, {d, y + t.pad + style.size}, fn glyphs, {d, baseline} ->
-            {draw_text_line(d, glyphs, style, x + t.pad, baseline, width - 2 * t.pad),
-             baseline + style.leading}
-          end)
-
-        {d, x + width}
-      end)
-
-    %{doc | cursor: y + height}
   end
 
   def line(doc, x1, y1, x2, y2, stroke, weight, dash \\ nil) do

@@ -40,11 +40,17 @@ doc =
   )
   |> PDF.paragraph("Du 1 au 12 décembre 2026", size: 12, color: "#435A64", leading: 26)
   |> PDF.table(
-    [{"Bordereau", 145}, {"Date", 80}, {"Destination", 179}, {"Colis", 94, :right}],
+    [
+      {"Bordereau", {:flex, 1}},
+      {"Date", :auto},
+      {"Destination", {:flex, 2}},
+      {"Colis", 94, :right}
+    ],
     rows,
-    heading:
-      {"36 expéditions  •  #{Enum.sum(Enum.map(rows, &List.last/1))} colis",
-       size: 11, leading: 24},
+    heading: {"36 expéditions", size: 11, leading: 24},
+    striped: {"#FFFFFF", "#F2F7F6"},
+    footer: [{"Total des colis", colspan: 3}, Enum.sum(Enum.map(rows, &List.last/1))],
+    footer_fill: "#DAEDE9",
     header_fill: "#15574F",
     size: 10.5,
     leading: 15,
