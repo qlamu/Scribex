@@ -92,6 +92,7 @@ defmodule Scribex.Navigation do
       title: title,
       level: level,
       page: doc.page_index,
+      left: doc.left,
       top: doc.height - doc.cursor
     }
 
@@ -125,7 +126,9 @@ defmodule Scribex.Navigation do
 
     {contents, used, destinations} = contents(doc, bookmarks, destinations)
     offset = length(contents)
-    names = Map.new(destinations, fn {id, mark} -> {id, {mark.page + offset, mark.top}} end)
+
+    names =
+      Map.new(destinations, fn {id, mark} -> {id, {mark.page + offset, mark.left, mark.top}} end)
 
     names =
       Enum.reduce(doc.targets, names, fn
@@ -137,7 +140,7 @@ defmodule Scribex.Navigation do
 
         {:page, n} = target, names ->
           if n > doc.page_index + offset, do: raise(ArgumentError, "unknown page #{n}")
-          Map.put(names, name(target), {n, doc.height})
+          Map.put(names, name(target), {n, doc.left, doc.height})
       end)
 
     bookmarks = Enum.map(bookmarks, &%{&1 | page: &1.page + offset})

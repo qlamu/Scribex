@@ -1,6 +1,6 @@
 defmodule Scribex.Table do
   @moduledoc false
-  alias Scribex.{Layout, Navigation}
+  alias Scribex.{Columns, Layout, Navigation}
   alias Scribex.Table.Grid
 
   @epsilon 1.0e-8
@@ -97,7 +97,7 @@ defmodule Scribex.Table do
 
   defp prepare(doc, table, sample) do
     widths = Grid.widths(doc, table, sample)
-    edges = [doc.left | Enum.scan(widths, doc.left, &+/2)] |> List.to_tuple()
+    edges = [0 | Enum.scan(widths, &+/2)] |> List.to_tuple()
     width = Enum.sum(widths)
     header = wrap(doc, [table.labels], edges)
     header_height = hd(heights(header))
@@ -181,7 +181,7 @@ defmodule Scribex.Table do
     heights = heights(rows)
     heading_height = if table.started, do: 0, else: table.heading.height
     room = Layout.capacity(doc) - heading_height - table.header_height
-    needed = min(Enum.sum(heights), room)
+    needed = required_height(doc, rows, Enum.sum(heights), room)
 
     page =
       cond do
@@ -189,7 +189,7 @@ defmodule Scribex.Table do
           start(doc, table, max(0, needed))
 
         needed > Layout.remaining(doc) + @epsilon ->
-          draw_header(Layout.new_page(doc), table)
+          draw_header(Columns.advance(doc, table.header_height + needed), table)
 
         true ->
           doc
@@ -197,6 +197,15 @@ defmodule Scribex.Table do
 
     fragments(page, table, rows, heights)
   end
+
+  # A row too tall for even a fresh page can start below a full-width
+  # introduction. Its continuation can use the other columns on that page.
+  defp required_height(%{columns: %{step: _}}, [row | _], height, room)
+       when height > room + @epsilon do
+    Enum.max(for cell <- row, do: min(cell.count, 1) * cell.style.leading + 2 * cell.padding)
+  end
+
+  defp required_height(_, _, height, room), do: min(height, room)
 
   defp start(doc, table, height) do
     needed = table.heading.height + table.header_height + height
@@ -224,8 +233,17 @@ defmodule Scribex.Table do
       draw_rows(doc, table, rows, heights)
     else
       {head, sizes, tail} = split(rows, heights, available)
-      page = doc |> draw_rows(table, head, sizes) |> Layout.new_page() |> draw_header(table)
-      fragments(page, table, tail, heights(tail))
+      tail_heights = heights(tail)
+      room = Layout.capacity(doc) - table.header_height
+      needed = table.header_height + required_height(doc, tail, hd(tail_heights), room)
+
+      page =
+        doc
+        |> draw_rows(table, head, sizes)
+        |> Columns.advance(min(needed, Layout.capacity(doc)))
+        |> draw_header(table)
+
+      fragments(page, table, tail, tail_heights)
     end
   end
 
@@ -295,7 +313,7 @@ defmodule Scribex.Table do
 
     cells =
       for {row, i} <- Enum.with_index(rows), cell <- row do
-        {cell, elem(edges, i), elem(edges, i + cell.rowspan)}
+        {%{cell | x: doc.left + cell.x}, elem(edges, i), elem(edges, i + cell.rowspan)}
       end
 
     doc = Enum.reduce(cells, doc, &background/2)

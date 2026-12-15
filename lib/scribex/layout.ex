@@ -1,6 +1,6 @@
 defmodule Scribex.Layout do
   @moduledoc false
-  alias Scribex.{Font, InlineText, Navigation}
+  alias Scribex.{Columns, Font, InlineText, Navigation}
 
   def number(n) when is_integer(n), do: Integer.to_string(n)
   def number(n) when is_float(n), do: :erlang.float_to_binary(n, [:compact, decimals: 5])
@@ -27,7 +27,9 @@ defmodule Scribex.Layout do
   def new_page(%{group: group}) when not is_nil(group),
     do: raise(ArgumentError, "keep_together group must fit on one page without page breaks")
 
-  def new_page(%{output: nil} = doc),
+  def new_page(doc), do: doc |> finish_page() |> Columns.reset()
+
+  defp finish_page(%{output: nil} = doc),
     do: %{
       doc
       | finished: [{doc.ops, doc.links} | doc.finished],
@@ -37,8 +39,9 @@ defmodule Scribex.Layout do
         cursor: body_top(doc)
     }
 
-  def new_page(doc), do: Scribex.Writer.flush_page(doc)
+  defp finish_page(doc), do: Scribex.Writer.flush_page(doc)
   def op(doc, command), do: %{doc | ops: [command | doc.ops]}
+  def width(%{columns: %{width: width}}), do: width
   def width(doc), do: doc.width - 2 * doc.left
   def body_top(doc), do: doc.top + elem(doc.header, 0)
   def body_bottom(doc), do: doc.height - doc.top - elem(doc.footer, 0)
@@ -152,6 +155,18 @@ defmodule Scribex.Layout do
     op(%{doc | used: Map.put(doc.used, key, {tag, state})}, command)
   end
 
+  def copy_resources(page, drawn) do
+    %{
+      page
+      | fonts: drawn.fonts,
+        used: drawn.used,
+        images: drawn.images,
+        opacities: drawn.opacities,
+        shadings: drawn.shadings,
+        components: drawn.components
+    }
+  end
+
   # Build once against a fresh body, isolated from the streaming writer.
   # Translate both page operations and annotation rectangles on placement.
   def keep_together(doc, build) do
@@ -161,6 +176,7 @@ defmodule Scribex.Layout do
     blank = %{
       doc
       | group: token,
+        columns: if(doc.columns, do: %{width: width(doc)}),
         output: nil,
         finished: [],
         ops: [],
@@ -177,31 +193,36 @@ defmodule Scribex.Layout do
     height = group.cursor - top
     page = ensure_room(doc, height)
     shift = top - page.cursor
+    dx = page.left - doc.left
 
     links =
       Enum.map(group.links, fn {target, [x, y, right, bottom]} ->
-        {target, [x, y + shift, right, bottom + shift]}
+        {target, [x + dx, y + shift, right + dx, bottom + shift]}
       end)
 
     marks =
       Enum.map(group.marks, fn mark ->
-        %{mark | page: page.page_index, top: mark.top + shift}
+        %{mark | page: page.page_index, top: mark.top + shift, left: mark.left + dx}
       end)
 
     page = %{
-      page
-      | fonts: group.fonts,
-        used: group.used,
-        images: group.images,
-        opacities: group.opacities,
-        shadings: group.shadings,
-        marks: marks ++ page.marks,
+      copy_resources(page, group)
+      | marks: marks ++ page.marks,
+        component_refs: group.component_refs,
         targets: group.targets,
         links: links ++ page.links,
         cursor: page.cursor + height
     }
 
-    op(page, ["q 1 0 0 1 0 ", number(shift), " cm\n", Enum.reverse(group.ops), "Q\n"])
+    op(page, [
+      "q 1 0 0 1 ",
+      number(dx),
+      " ",
+      number(shift),
+      " cm\n",
+      Enum.reverse(group.ops),
+      "Q\n"
+    ])
   end
 
   def measure_paragraph(doc, text, opts) do
@@ -305,12 +326,13 @@ defmodule Scribex.Layout do
         draw_lines(doc, lines, style, box)
 
       take < rules.orphans and doc.cursor > body_top(doc) ->
-        paginate(new_page(doc), lines, count, style, box, rules)
+        needed = min(height, rules.orphans * style.leading)
+        paginate(Columns.advance(doc, needed), lines, count, style, box, rules)
 
       true ->
         take = if take < rules.orphans, do: min(fits, max(1, count - 1)), else: take
         {first, rest} = Enum.split(lines, take)
-        page = doc |> draw_lines(first, style, box) |> new_page()
+        page = doc |> draw_lines(first, style, box) |> Columns.advance(style.leading)
         paginate(page, rest, count - take, style, box, rules)
     end
   end
@@ -396,7 +418,7 @@ defmodule Scribex.Layout do
   end
 
   def ensure_room(doc, height),
-    do: if(remaining(doc) + 1.0e-8 < height, do: new_page(doc), else: doc)
+    do: if(remaining(doc) + 1.0e-8 < height, do: Columns.advance(doc, height), else: doc)
 
   def flow_block(doc, height, draw) do
     positive!(height, :height)

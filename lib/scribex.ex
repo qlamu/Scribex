@@ -15,7 +15,18 @@ defmodule Scribex do
   leave the cursor in place and may intentionally draw outside the page.
   """
 
-  alias Scribex.{Font, Graphics, JPEG, Layout, Navigation, PNG, TrueType, Writer}
+  alias Scribex.{
+    Columns,
+    Component,
+    Font,
+    Graphics,
+    JPEG,
+    Layout,
+    Navigation,
+    PNG,
+    TrueType,
+    Writer
+  }
 
   defstruct width: 595.28,
             height: 841.89,
@@ -25,6 +36,7 @@ defmodule Scribex do
             footer: {0, nil},
             cursor: 48,
             group: nil,
+            columns: nil,
             finished: [],
             output: nil,
             ops: [],
@@ -35,6 +47,8 @@ defmodule Scribex do
             table_of_contents: false,
             fonts: %{},
             images: %{},
+            components: %{},
+            component_refs: nil,
             opacities: %{},
             shadings: %{},
             used: %{},
@@ -45,6 +59,7 @@ defmodule Scribex do
 
   @opaque t :: %__MODULE__{}
   @type source :: t() | String.t()
+  @type column_builder :: (t() -> t())
   @type link :: String.t() | {:dest, String.t()} | {:page, pos_integer()}
   @type span ::
           String.t()
@@ -177,6 +192,37 @@ defmodule Scribex do
   @doc "Start another page with the document's page size and margins."
   def add_page(doc), do: Layout.new_page(doc)
 
+  @doc """
+  Arranges content in columns with a gap in points (default 16). Pass an
+  integer and a single callback for continuous flow. Pass a list of relative
+  widths and one callback per column for independent side-by-side content.
+  Supply the callback or list under `:do`. Flow resumes below the deepest
+  column on the final page.
+  """
+  @spec columns(
+          t(),
+          pos_integer() | [number()],
+          keyword() | column_builder() | [column_builder()]
+        ) :: t()
+  def columns(doc, widths, build) when is_function(build, 1), do: columns(doc, widths, [], build)
+
+  def columns(doc, widths, [first | _] = callbacks) when is_function(first, 1),
+    do: columns(doc, widths, [], callbacks)
+
+  def columns(doc, widths, opts) when is_list(opts) do
+    {build, opts} = Keyword.pop(opts, :do)
+    columns(doc, widths, opts, build)
+  end
+
+  @doc "Like `columns/3`, with the callback or list of callbacks as the last argument."
+  @spec columns(t(), pos_integer() | [number()], keyword(), column_builder() | [column_builder()]) ::
+          t()
+  def columns(doc, widths, opts, build), do: Columns.draw(doc, widths, opts, build)
+
+  @doc "Move to the next continuous column, starting a page after the last column."
+  @spec next_column(t()) :: t()
+  def next_column(doc), do: Columns.next(doc)
+
   @doc "Name the current flow position for internal links. IDs must be unique UTF-8 strings."
   @spec destination(t(), String.t()) :: t()
   def destination(doc, id), do: Navigation.place(doc, Navigation.entry(nil, id: id))
@@ -192,7 +238,7 @@ defmodule Scribex do
     Navigation.place(doc, Navigation.entry(title, Keyword.put(opts, :bookmark, true)))
   end
 
-  @doc "Usable page width in points, excluding margins."
+  @doc "Usable width in points of the current column or page body."
   @spec content_width(t()) :: number()
   def content_width(doc), do: Layout.width(doc)
 
@@ -200,7 +246,7 @@ defmodule Scribex do
   @spec remaining_height(t()) :: number()
   def remaining_height(doc), do: max(0, Layout.remaining(doc))
 
-  @doc "Start a new page if fewer than the requested points remain. Leaves the space available."
+  @doc "Advance to the next suitable column or page if fewer than the requested points remain."
   @spec ensure_space(t(), number()) :: t()
   def ensure_space(doc, height) when is_number(height) and height >= 0 do
     if height > Layout.capacity(doc) + 1.0e-8,
@@ -211,7 +257,7 @@ defmodule Scribex do
 
   def ensure_space(_, _), do: raise(ArgumentError, "space must be nonnegative")
 
-  @doc "Advance by the given points, moving the entire gap to a fresh page if necessary."
+  @doc "Advance by the given points, moving the entire gap to a fresh column or page if necessary."
   @spec space(t(), number()) :: t()
   def space(doc, height) do
     page = ensure_space(doc, height)
@@ -235,6 +281,21 @@ defmodule Scribex do
   @spec flow_block(t(), number(), (t(), number(), number() -> t())) :: t()
   def flow_block(doc, height, draw) when is_function(draw, 3),
     do: Layout.flow_block(doc, height, draw)
+
+  @doc """
+  Register a reusable PDF Form XObject. The callback draws once on a local
+  canvas with its top-left corner at (0, 0). The component bounds clip the
+  drawing. Previously registered components can be placed inside it.
+  """
+  @spec register_component(t(), atom() | String.t(), {number(), number()}, (t() -> t())) :: t()
+  def register_component(doc, key, size, draw), do: Component.register(doc, key, size, draw)
+
+  @doc """
+  Draw a registered component at the given top-left point. An optional
+  `:width` scales the component proportionally. Leaves the flow cursor in place.
+  """
+  @spec component(t(), number(), number(), atom() | String.t(), keyword()) :: t()
+  def component(doc, x, y, key, opts \\ []), do: Component.place(doc, x, y, key, opts)
 
   @doc """
   Flow a string or a list of inline spans as one paragraph. Spans are strings or

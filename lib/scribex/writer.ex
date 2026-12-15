@@ -70,21 +70,47 @@ defmodule Scribex.Writer do
     {shadings, objects} = graphics_resources(doc.shadings, "Shading", objects, &shading/1)
     shared = [" /Resources << /Font << ", fonts, " >>", states, shadings, " /XObject << ", images]
 
+    # A component can reference earlier components. Give each form only the
+    # component names it actually uses, keeping the resource graph acyclic.
+    components = doc.components |> Map.values() |> Enum.sort_by(& &1.tag)
+
+    refs =
+      components
+      |> Enum.with_index(elem(objects, 0))
+      |> Map.new(fn {form, id} -> {form.tag, ["/", form.tag, " ", ref(id), " "]} end)
+
+    objects =
+      Enum.reduce(components, objects, fn form, objects ->
+        dependencies = Enum.map(form.dependencies, &Map.fetch!(refs, &1))
+        box = [0, 0, form.width, form.height]
+
+        {_, objects} =
+          add(objects, form_stream(form.commands, box, [shared, dependencies], doc.compress))
+
+        objects
+      end)
+
+    shared = [shared, Enum.map(components, &Map.fetch!(refs, &1.tag))]
+
     {forms, objects} =
       Enum.map_reduce(regions, objects, fn {name, box, commands}, objects ->
-        dict = [
-          " /Type /XObject /Subtype /Form /BBox [",
-          Enum.map_join(box, " ", &Layout.number/1),
-          "]",
-          shared,
-          " >> >>"
-        ]
-
-        {id, objects} = add(objects, stream(commands, doc.compress, dict))
+        {id, objects} = add(objects, form_stream(commands, box, shared, doc.compress))
         {["/", name, " ", ref(id), " "], objects}
       end)
 
     {[shared, forms, " >> >>"], objects}
+  end
+
+  defp form_stream(commands, box, resources, compress) do
+    dict = [
+      " /Type /XObject /Subtype /Form /BBox [",
+      Enum.map_join(box, " ", &Layout.number/1),
+      "]",
+      resources,
+      " >> >>"
+    ]
+
+    stream(commands, compress, dict)
   end
 
   defp graphics_resources(entries, _, objects, _) when map_size(entries) == 0, do: {[], objects}
@@ -202,8 +228,8 @@ defmodule Scribex.Writer do
       end)
 
     pages = List.to_tuple(kids)
-    names = destination_names(navigation.names, pages, doc.left)
-    {outlines, objects} = outlines(navigation.bookmarks, pages, doc.left, objects)
+    names = destination_names(navigation.names, pages)
+    {outlines, objects} = outlines(navigation.bookmarks, pages, objects)
 
     roots = [
       ["<< /Type /Catalog /Pages 2 0 R", names, outlines, " >>"],
@@ -214,12 +240,12 @@ defmodule Scribex.Writer do
     {roots, objects}
   end
 
-  defp destination_names(names, _, _) when map_size(names) == 0, do: []
+  defp destination_names(names, _) when map_size(names) == 0, do: []
 
-  defp destination_names(names, pages, left) do
+  defp destination_names(names, pages) do
     entries =
       names
-      |> Enum.map(fn {name, {page, top}} ->
+      |> Enum.map(fn {name, {page, left, top}} ->
         {utf16_hex(name, true), destination(pages, page, left, top)}
       end)
       |> Enum.sort_by(&elem(&1, 0))
@@ -240,9 +266,9 @@ defmodule Scribex.Writer do
     ]
   end
 
-  defp outlines([], _, _, objects), do: {[], objects}
+  defp outlines([], _, objects), do: {[], objects}
 
-  defp outlines(bookmarks, pages, left, {root, _} = objects) do
+  defp outlines(bookmarks, pages, {root, _} = objects) do
     # Assign IDs in reading order. Folding backwards makes all children
     # available when we encounter their parent.
     nodes =
@@ -259,7 +285,7 @@ defmodule Scribex.Writer do
           title: mark.title,
           children: children,
           count: count,
-          dest: destination(pages, mark.page, left, mark.top)
+          dest: destination(pages, mark.page, mark.left, mark.top)
         }
 
         [node | siblings]

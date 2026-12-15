@@ -61,6 +61,34 @@ doc =
 - For a single paragraph, `keep_together: true` requires the entire paragraph to fit on one page. Give a heading `keep_with_next: 28` to leave 28 points below its last line. Combine both options for a wrapped heading.
 - Set `orphans: 2, widows: 2` to request at least two lines before and after each automatic paragraph break. Both default to 1. Scribex relaxes these minima when they cannot fit on a full page. Form feeds force breaks.
 
+### Multi-column layout
+
+Give `columns/3` relative widths and one callback per column for independent content. The gap is in points and defaults to 16. Both columns start at the current cursor. Each callback runs once, and the next full-width element starts below the deepest column on the final page.
+
+```elixir
+doc =
+  PDF.columns(doc, [3, 2], gap: 20, do: [
+    fn left -> PDF.paragraph(left, "Atelier du Canal\n12 rue des Lilas\n69002 Lyon") end,
+    fn right -> PDF.paragraph(right, "Invoice 02401\nDue 15 January", align: :right) end
+  ])
+  |> PDF.space(16)
+```
+
+For continuous flow, pass an integer and a single callback. Scribex fills equal-width columns from left to right, then starts another page. Each column on the first page starts below the preceding full-width content. Subsequent pages start below the page header.
+
+```elixir
+rows = Stream.map(1..120, fn i -> ["EXP-#{i}", rem(i, 17) + 1] end)
+
+doc = PDF.columns(doc, 2, [gap: 20], fn column ->
+  PDF.table(column, [{"Reference", {:flex, 1}}, {"Units", 60, :right}], rows,
+    size: 10, padding: 3, striped: {"#FFFFFF", "#F2F7F6"})
+end)
+```
+
+Use `next_column/1` for a manual break in continuous flow. `add_page/1` and form feeds always start a new page. Column labels repeat at each table continuation. `content_width/1` and `measure_paragraph/3` use the active column width. Positioned drawing still uses page coordinates. Use `flow_block/3` to get the current column's top-left position.
+
+Use one column layout at a time. Wrap a short side-by-side section in `keep_together/2` to move it as a unit. Independent columns buffer the section’s pages until all callbacks finish. Continuous columns let `write_stream!/3` flush each completed page as it goes.
+
 ### Inline paragraph styles
 
 Pass a list of strings and `{text, options}` spans to mix fonts and colors within a paragraph or table cell. Each span inherits the surrounding style and can override `:font`, `:color`, or both. Registered TrueType fonts work here too. Add `link: "https://…"` to make the visible text clickable. Each wrapped portion gets a link on its own page, aligned with the text. For external links, supply an absolute URI and percent-encode spaces or non-ASCII characters in the target.
@@ -159,6 +187,25 @@ doc = PDF.flow_block(doc, symbol.modules * 2 + 6, fn page, x, y ->
   PDF.qr_code(page, x, y, symbol, module_size: 2)
 end)
 ```
+
+### Reusable drawing components
+
+`register_component/4` runs a drawing callback once on a local canvas. Its origin is the top-left corner and its bounds clip the artwork. Use `component/5` to place the resulting PDF Form XObject repeatedly, including inside page headers, footers and other components. The optional `:width` scales the drawing proportionally.
+
+```elixir
+doc =
+  PDF.new()
+  |> PDF.register_component(:paid, {60, 22}, fn canvas ->
+    canvas
+    |> PDF.rounded_rect(0, 0, 60, 22, 6, fill: "#DAEDE9")
+    |> PDF.text(30, 15, "PAID", font: :helvetica_bold, size: 11,
+      align: :center, color: "#15574F")
+  end)
+  |> PDF.component(48, 48, :paid)
+  |> PDF.component(48, 90, :paid, width: 90)
+```
+
+Use a unique atom or string key. Components can use registered fonts, images, gradients, transforms and previously registered components. Placement leaves the flow cursor in place. To reserve space in a column, use `PDF.flow_block(column, 22, fn page, x, y -> PDF.component(page, x, y, :paid) end)`.
 
 ### Custom vector paths
 
