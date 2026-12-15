@@ -1,0 +1,50 @@
+name: Website
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'website/**'
+      - 'examples/**'
+      - 'lib/**'
+      - 'mix.*'
+      - 'README.md'
+      - 'CHANGELOG.md'
+      - 'LICENSE'
+      - '.github/workflows/pages.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: erlef/setup-beam@v1
+        with:
+          elixir-version: '1.18.4'
+          otp-version: '27.3.4'
+      - run: mix local.hex --force
+      - run: mix deps.get --only docs --check-locked
+      - run: sudo apt-get update && sudo apt-get install -y poppler-utils fonts-urw-base35
+      - run: bash website/build.sh
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: tmp/site
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v5

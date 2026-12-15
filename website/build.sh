@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+out=tmp/site
+mkdir -p "$out/samples"
+cp website/public/* "$out/"
+mix docs --warnings-as-errors --formatter html --output "$out/docs"
+for script in website/samples/*.exs examples/page_layouts.exs; do
+  name=$(basename "$script" .exs)
+  base="$out/samples/$name"
+  mix run "$script" "$base.pdf"
+  cp "$script" "$base.exs"
+  pdftoppm -png -scale-to 1120 "$base.pdf" "$base"
+done
