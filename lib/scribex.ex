@@ -15,7 +15,7 @@ defmodule Scribex do
   leave the cursor in place and may intentionally draw outside the page.
   """
 
-  alias Scribex.{Font, JPEG, Layout, PNG, TrueType, Writer}
+  alias Scribex.{Font, Graphics, JPEG, Layout, PNG, TrueType, Writer}
 
   defstruct width: 595.28,
             height: 841.89,
@@ -31,6 +31,8 @@ defmodule Scribex do
             links: [],
             fonts: %{},
             images: %{},
+            opacities: %{},
+            shadings: %{},
             used: %{},
             compress: true,
             page_numbers: false,
@@ -232,46 +234,90 @@ defmodule Scribex do
     text |> Layout.single_line(style.font) |> Layout.advance(style.size)
   end
 
-  @doc "Draw a single line with its baseline at y. For centered or right alignment, x is the anchor."
-  def text(doc, x, y, text, opts \\ []) when is_number(x) and is_number(y) do
-    style = Layout.style(doc, Keyword.validate!(opts, [:font, :size, :color, :align]))
-    Layout.draw(doc, Layout.single_line(text, style.font), style, x, y, 0)
+  @doc """
+  Transform positioned drawing inside a callback. Scale first, rotate clockwise
+  in degrees around `:origin` (default `{0, 0}`), then apply `:translate`.
+  `:scale` accepts a number or an `{x, y}` pair. Negative scales reflect the drawing.
+  Supply a one-argument callback as the last argument or under `:do`.
+  """
+  @spec transform(t(), keyword(), (t() -> t())) :: t()
+  def transform(doc, opts, draw), do: Graphics.transform(doc, opts, draw)
+
+  @doc "Keyword form of `transform/3`."
+  @spec transform(t(), keyword()) :: t()
+  def transform(doc, opts) do
+    {draw, opts} = Keyword.pop(opts, :do)
+    transform(doc, opts, draw)
   end
 
-  @doc "Draw a line with optional :color, :width and :dash ({on, off} in points)."
+  @doc """
+  Clip positioned drawing to a path command list, `{:rect, x, y, w, h}`,
+  `{:rounded_rect, x, y, w, h, radius}`, `{:circle, x, y, radius}`, or
+  `{:ellipse, x, y, rx, ry}`. Nested clips intersect.
+  """
+  @spec clip(t(), tuple() | [path_command()], (t() -> t())) :: t()
+  def clip(doc, path, draw), do: Graphics.clip(doc, path, draw)
+
+  @doc "Draw a single line with its baseline at y. For centered or right alignment, x is the anchor. Accepts :opacity from 0 to 1."
+  def text(doc, x, y, text, opts \\ []) when is_number(x) and is_number(y) do
+    style = Layout.style(doc, Keyword.validate!(opts, [:font, :size, :color, :align, :opacity]))
+
+    Graphics.opacity(doc, opts, fn page ->
+      Layout.draw(page, Layout.single_line(text, style.font), style, x, y, 0)
+    end)
+  end
+
+  @doc "Draw a line with optional :color, :width, :opacity and :dash ({on, off} in points)."
   @spec line(t(), number(), number(), number(), number(), keyword()) :: t()
   def line(doc, x1, y1, x2, y2, opts \\ []) do
-    opts = Keyword.validate!(opts, color: "#18232C", width: 1, dash: nil)
+    opts =
+      Keyword.validate!(opts, [:opacity, :stroke_opacity, color: "#18232C", width: 1, dash: nil])
 
-    Layout.line(
-      doc,
-      x1,
-      y1,
-      x2,
-      y2,
-      Layout.color(opts[:color]),
-      Layout.positive!(opts[:width], :width),
-      opts[:dash]
-    )
+    Graphics.opacity(doc, opts, fn page ->
+      Layout.line(
+        page,
+        x1,
+        y1,
+        x2,
+        y2,
+        Layout.color(opts[:color]),
+        Layout.positive!(opts[:width], :width),
+        opts[:dash]
+      )
+    end)
   end
 
   @doc """
   Draw a rectangle from its top-left corner. Closed shapes accept `:fill`,
   `:stroke`, `:line_width` and `:dash` (a pair of positive on/off lengths in points).
   Colors can be `"#RRGGBB"` or `{red, green, blue}` with integer channels from 0 to 255.
+  Gradient fills use `{:linear, from, to, colors}` with two points or
+  `{:radial, from, to, colors}` with two `{x, y, radius}` circles.
+  Set `:opacity` or independent `:fill_opacity` and `:stroke_opacity` from 0 to 1.
   The default is a solid outline. Providing only a fill paints the interior.
   """
   @spec rect(t(), number(), number(), number(), number(), keyword()) :: t()
   def rect(doc, x, y, w, h, opts \\ []) do
-    path = Layout.rect_path(doc, x, y, Layout.positive!(w, :width), Layout.positive!(h, :height))
+    path = Graphics.path(doc, {:rect, x, y, w, h})
     paint_shape(doc, path, opts)
+  end
+
+  @doc "Draw a rectangle with circular corners. Radius must fit within half the shorter side."
+  @spec rounded_rect(t(), number(), number(), number(), number(), number(), keyword()) :: t()
+  def rounded_rect(doc, x, y, w, h, radius, opts \\ []) do
+    paint_shape(doc, Graphics.path(doc, {:rounded_rect, x, y, w, h, radius}), opts)
+  end
+
+  @doc "Draw an ellipse centered at (cx, cy) with horizontal and vertical radii."
+  @spec ellipse(t(), number(), number(), number(), number(), keyword()) :: t()
+  def ellipse(doc, cx, cy, rx, ry, opts \\ []) do
+    paint_shape(doc, Graphics.path(doc, {:ellipse, cx, cy, rx, ry}), opts)
   end
 
   @doc "Draw a circle centered at (cx, cy) with a positive radius in points. Accepts the same options as `rect/6`."
   @spec circle(t(), number(), number(), number(), keyword()) :: t()
   def circle(doc, cx, cy, radius, opts \\ []) do
-    path = Layout.circle_path(doc, cx, cy, Layout.positive!(radius, :radius))
-    paint_shape(doc, path, opts)
+    ellipse(doc, cx, cy, radius, radius, opts)
   end
 
   @doc "Draw a closed polygon through at least three {x, y} points in order. Accepts the same options as `rect/6`."
@@ -298,8 +344,18 @@ defmodule Scribex do
   end
 
   defp paint_shape(doc, path, opts) do
-    opts = Keyword.validate!(opts, [:fill, :stroke, :line_width, :dash])
-    fill = if opts[:fill], do: Layout.color(opts[:fill])
+    opts =
+      Keyword.validate!(opts, [
+        :fill,
+        :stroke,
+        :line_width,
+        :dash,
+        :opacity,
+        :fill_opacity,
+        :stroke_opacity
+      ])
+
+    {doc, fill} = Graphics.fill(doc, opts[:fill])
 
     stroke =
       cond do
@@ -309,7 +365,10 @@ defmodule Scribex do
       end
 
     weight = Layout.positive!(Keyword.get(opts, :line_width, 1), :line_width)
-    Layout.paint(doc, path, fill, stroke, weight, opts[:dash])
+
+    Graphics.opacity(doc, opts, fn page ->
+      Layout.paint(page, path, fill, stroke, weight, opts[:dash])
+    end)
   end
 
   @doc """

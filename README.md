@@ -150,6 +150,40 @@ doc =
 
 Use another `:move_to` to start a separate subpath within the same drawing operation.
 
+### Transforms and clipping
+
+`transform/3` scales and rotates around `:origin` (default `{0, 0}`), then translates the result. Positive angles rotate clockwise in degrees. Use one scale factor or an `{x, y}` pair. Negative factors mirror the drawing. The callback receives the page and returns it with positioned drawing applied.
+
+```elixir
+PDF.transform(doc, [translate: {180, 90}, rotate: -12, scale: 1.2], fn page ->
+  page
+  |> PDF.rounded_rect(-42, -15, 84, 30, 5, stroke: "#15574F", line_width: 2)
+  |> PDF.text(0, 5, "PAID", align: :center, font: :helvetica_bold,
+    size: 16, color: "#15574F", opacity: 0.8)
+end)
+```
+
+`clip/3` takes a list of path commands or a shape tuple such as `{:rect, x, y, w, h}`, `{:rounded_rect, x, y, w, h, radius}`, `{:circle, cx, cy, radius}` or `{:ellipse, cx, cy, rx, ry}`. Both callbacks can be nested. Clips intersect and each scope restores the previous graphics state. Use `flow_block/3` around a scope to reserve space in the document.
+
+### Gradient fills and opacity
+
+Use a linear gradient between two points or a radial gradient between two circles. Supply at least two colors as hex strings or RGB tuples. Additional colors are spaced evenly. Coordinates use the same top-left origin as the drawing. The end colors extend beyond the gradient endpoints.
+
+```elixir
+sky = {:linear, {48, 48}, {48, 148}, ["#17304E", "#387792", "#E1BB84"]}
+glow = {:radial, {196, 90, 0}, {196, 90, 35}, ["#FFFCDC", "#F8AF52"]}
+
+PDF.clip(doc, {:rounded_rect, 48, 48, 220, 100, 12}, fn page ->
+  page
+  |> PDF.rect(48, 48, 220, 100, fill: sky)
+  |> PDF.circle(196, 90, 35, fill: glow)
+  |> PDF.ellipse(135, 157, 145, 44, fill: "#17304E", fill_opacity: 0.75,
+    stroke: "#FFFFFF", stroke_opacity: 0.5)
+end)
+```
+
+Shapes, lines and positioned text accept `:opacity` from 0 (transparent) to 1 (opaque). Shapes can override the fill and outline separately with `:fill_opacity` and `:stroke_opacity`. Both writers share identical gradients and opacity settings across pages and repeating headers and footers.
+
 ## Repeating page headers and footers
 
 Pass `:header`, `:footer`, or both to `new/1` or `write_stream!/3`. Each takes a height in points and a callback that draws from the top-left corner of the reserved area.

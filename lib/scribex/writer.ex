@@ -7,7 +7,7 @@ defmodule Scribex.Writer do
   def document(doc) do
     {pages, used} = pages(doc)
 
-    {resources, images, objects} = resources(doc, used, {4, []})
+    {resources, objects} = resources(doc, used, {4, []})
 
     {kids, {_next, reversed}} =
       pages
@@ -20,7 +20,7 @@ defmodule Scribex.Writer do
         {[ref(page_id), " "], objects}
       end)
 
-    roots = roots(doc, kids, resources, images)
+    roots = roots(doc, kids, resources)
     [@header, serialize_tail(roots, Enum.reverse(reversed), [], byte_size(@header))]
   end
 
@@ -41,7 +41,7 @@ defmodule Scribex.Writer do
   defp resources(doc, used, objects) do
     {regions, doc} = draw_regions(doc, used)
 
-    {resources, objects} =
+    {fonts, objects} =
       doc.used
       |> Enum.sort_by(fn {_, {tag, _}} -> tag end)
       |> Enum.map_reduce(objects, fn {key, {tag, used}}, objects ->
@@ -65,15 +65,17 @@ defmodule Scribex.Writer do
         {["/", image.tag, " ", ref(id), " "], objects}
       end)
 
+    {states, objects} = graphics_resources(doc.opacities, "ExtGState", objects, &opacity/1)
+    {shadings, objects} = graphics_resources(doc.shadings, "Shading", objects, &shading/1)
+    shared = [" /Resources << /Font << ", fonts, " >>", states, shadings, " /XObject << ", images]
+
     {forms, objects} =
       Enum.map_reduce(regions, objects, fn {name, box, commands}, objects ->
         dict = [
           " /Type /XObject /Subtype /Form /BBox [",
           Enum.map_join(box, " ", &Layout.number/1),
-          "] /Resources << /Font << ",
-          resources,
-          " >> /XObject << ",
-          images,
+          "]",
+          shared,
           " >> >>"
         ]
 
@@ -81,7 +83,57 @@ defmodule Scribex.Writer do
         {["/", name, " ", ref(id), " "], objects}
       end)
 
-    {resources, [images, forms], objects}
+    {[shared, forms, " >> >>"], objects}
+  end
+
+  defp graphics_resources(entries, _, objects, _) when map_size(entries) == 0, do: {[], objects}
+
+  defp graphics_resources(entries, type, objects, encode) do
+    {refs, objects} =
+      entries
+      |> Enum.sort_by(&elem(&1, 1))
+      |> Enum.map_reduce(objects, fn {key, tag}, objects ->
+        {id, objects} = add(objects, encode.(key))
+        {["/", tag, " ", ref(id), " "], objects}
+      end)
+
+    {[" /", type, " << ", refs, " >>"], objects}
+  end
+
+  defp opacity({fill, stroke}) do
+    ["<< /Type /ExtGState /ca ", Layout.number(fill), " /CA ", Layout.number(stroke), " >>"]
+  end
+
+  defp shading({type, coords, colors}) do
+    [
+      "<< /ShadingType ",
+      int(type),
+      " /ColorSpace /DeviceRGB /Coords [",
+      coords,
+      "] /Extend [true true] /Function ",
+      gradient(colors),
+      " >>"
+    ]
+  end
+
+  defp gradient([from, to]) do
+    ["<< /FunctionType 2 /Domain [0 1] /C0 [", from, "] /C1 [", to, "] /N 1 >>"]
+  end
+
+  defp gradient(colors) do
+    intervals = length(colors) - 1
+    functions = colors |> Enum.chunk_every(2, 1, :discard) |> Enum.map(&gradient/1)
+    bounds = Enum.map_join(1..(intervals - 1), " ", &Layout.number(&1 / intervals))
+
+    [
+      "<< /FunctionType 3 /Domain [0 1] /Functions [",
+      functions,
+      "] /Bounds [",
+      bounds,
+      "] /Encode [",
+      List.duplicate("0 1 ", intervals),
+      "] >>"
+    ]
   end
 
   defp image_stream(image, space, data, mask) do
@@ -123,7 +175,7 @@ defmodule Scribex.Writer do
     {[" /Annots [", refs, "]"], objects}
   end
 
-  defp roots(doc, kids, resources, images) do
+  defp roots(doc, kids, resources) do
     tree = [
       "<< /Type /Pages /Count ",
       int(length(kids)),
@@ -133,11 +185,9 @@ defmodule Scribex.Writer do
       Layout.number(doc.width),
       " ",
       Layout.number(doc.height),
-      "] /Resources << /Font << ",
+      "]",
       resources,
-      " >> /XObject << ",
-      images,
-      " >> >> >>"
+      " >>"
     ]
 
     metadata =
@@ -261,8 +311,8 @@ defmodule Scribex.Writer do
         {[ref(id), " "], {objects, used}}
       end)
 
-    {resources, images, {_next, reversed}} = resources(doc, used, objects)
-    roots = roots(doc, kids, resources, images)
+    {resources, {_next, reversed}} = resources(doc, used, objects)
+    roots = roots(doc, kids, resources)
     offsets = Enum.flat_map(pages, &elem(&1, 2))
     tail = serialize_tail(roots, Enum.reverse(reversed), offsets, out.offset)
     write_bytes!(out.io, tail, out.path)

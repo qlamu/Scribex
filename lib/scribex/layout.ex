@@ -21,6 +21,9 @@ defmodule Scribex.Layout do
   def color(_),
     do: raise(ArgumentError, "expected #RRGGBB or an RGB tuple of integers from 0 to 255")
 
+  def new_page(%{group: {:positioned, name, _}}),
+    do: raise(ArgumentError, "#{name} must return the page with only positioned drawing")
+
   def new_page(%{group: group}) when not is_nil(group),
     do: raise(ArgumentError, "keep_together group must fit on one page without page breaks")
 
@@ -173,6 +176,8 @@ defmodule Scribex.Layout do
       | fonts: group.fonts,
         used: group.used,
         images: group.images,
+        opacities: group.opacities,
+        shadings: group.shadings,
         links: links ++ page.links,
         cursor: page.cursor + height
     }
@@ -363,13 +368,15 @@ defmodule Scribex.Layout do
   end
 
   def draw_positioned(page, y, draw, name) do
-    drawn = draw.(page, page.left, y)
+    # Reject page breaks before they can flush a streaming document.
+    token = {:positioned, name, make_ref()}
+    drawn = draw.(%{page | group: token}, page.left, y)
 
-    unless is_struct(drawn, Scribex) and drawn.cursor == page.cursor and
+    unless is_struct(drawn, Scribex) and drawn.group == token and drawn.cursor == page.cursor and
              drawn.finished === page.finished and drawn.output === page.output,
            do: raise(ArgumentError, "#{name} must return the page with only positioned drawing")
 
-    drawn
+    %{drawn | group: page.group}
   end
 
   def line(doc, x1, y1, x2, y2, stroke, weight, dash \\ nil) do
@@ -384,22 +391,39 @@ defmodule Scribex.Layout do
   # Control point distance for a cubic approximation of a quarter circle.
   @quarter_circle 4 * (:math.sqrt(2) - 1) / 3
 
-  def circle_path(doc, x, y, r) when is_number(x) and is_number(y) do
-    k = r * @quarter_circle
+  def ellipse_path(doc, x, y, rx, ry) do
+    kx = rx * @quarter_circle
+    ky = ry * @quarter_circle
 
     [
-      point(doc, {x, y - r}),
+      point(doc, {x, y - ry}),
       "m ",
-      cubic(doc, {x + k, y - r}, {x + r, y - k}, {x + r, y}),
-      cubic(doc, {x + r, y + k}, {x + k, y + r}, {x, y + r}),
-      cubic(doc, {x - k, y + r}, {x - r, y + k}, {x - r, y}),
-      cubic(doc, {x - r, y - k}, {x - k, y - r}, {x, y - r}),
+      cubic(doc, {x + kx, y - ry}, {x + rx, y - ky}, {x + rx, y}),
+      cubic(doc, {x + rx, y + ky}, {x + kx, y + ry}, {x, y + ry}),
+      cubic(doc, {x - kx, y + ry}, {x - rx, y + ky}, {x - rx, y}),
+      cubic(doc, {x - rx, y - ky}, {x - kx, y - ry}, {x, y - ry}),
       "h "
     ]
   end
 
-  def circle_path(_, _, _, _),
-    do: raise(ArgumentError, "circle center must have numeric coordinates")
+  def rounded_rect_path(doc, x, y, width, height, radius) do
+    right = x + width
+    bottom = y + height
+    inset = radius * (1 - @quarter_circle)
+
+    path(doc, [
+      {:move_to, x + radius, y},
+      {:line_to, right - radius, y},
+      {:curve_to, right - inset, y, right, y + inset, right, y + radius},
+      {:line_to, right, bottom - radius},
+      {:curve_to, right, bottom - inset, right - inset, bottom, right - radius, bottom},
+      {:line_to, x + radius, bottom},
+      {:curve_to, x + inset, bottom, x, bottom - inset, x, bottom - radius},
+      {:line_to, x, y + radius},
+      {:curve_to, x, y + inset, x + inset, y, x + radius, y},
+      :close
+    ])
+  end
 
   defp cubic(doc, control1, control2, endpoint),
     do: [point(doc, control1), point(doc, control2), point(doc, endpoint), "c "]
@@ -432,6 +456,18 @@ defmodule Scribex.Layout do
     do: [number(x), " ", number(doc.height - y), " "]
 
   defp point(_, _), do: raise(ArgumentError, "expected a numeric {x, y} point")
+
+  def paint(doc, path, {:shading, tag}, stroke, weight, dash) do
+    # Restore the original clip before stroking the outline at full width.
+    shaded = op(doc, ["q ", path, "W n /", tag, " sh Q\n"])
+
+    if stroke do
+      paint(shaded, path, nil, stroke, weight, dash)
+    else
+      dash_pattern(dash)
+      shaded
+    end
+  end
 
   def paint(doc, path, fill, stroke, weight, dash) do
     operator =
