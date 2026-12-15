@@ -1,22 +1,22 @@
 defmodule Scribex.Writer do
   @moduledoc false
-  alias Scribex.{Font, Layout, Navigation}
+  alias Scribex.{Font, Layout, Navigation, Page}
 
   @header <<"%PDF-1.4\n%", 226, 227, 207, 211, "\n">>
 
   def document(doc) do
     {doc, contents, navigation} = Navigation.prepare(doc)
-    {pages, used} = pages(doc, contents)
+    {pages, used} = pages(doc, contents, navigation.layouts)
 
-    {resources, objects} = resources(doc, used, {4, []})
+    {resources, objects} = resources(doc, used, navigation.layouts, {4, []})
 
     {kids, objects} =
       pages
-      |> Enum.map_reduce(objects, fn {commands, links}, objects ->
+      |> Enum.map_reduce(objects, fn {commands, links, layout}, objects ->
         {stream_id, objects} = add(objects, stream(commands, doc.compress))
 
         {annots, objects} = annotations(links, objects)
-        {page_id, objects} = add(objects, page_object(ref(stream_id), annots))
+        {page_id, objects} = add(objects, page_object(ref(stream_id), annots, layout))
 
         {page_id, objects}
       end)
@@ -25,22 +25,39 @@ defmodule Scribex.Writer do
     [@header, serialize_tail(roots, Enum.reverse(reversed), [], byte_size(@header))]
   end
 
-  defp draw_regions(doc, used) do
-    # Render once, after body fonts and images have their resource names.
-    # The detached page lets a callback draw without touching the streaming file.
-    page = %{doc | used: used, ops: [], finished: [], output: nil}
+  # Resolve names after the body and page numbers have registered their fonts.
+  # Each distinct region has a single clipped form shared by matching pages.
+  defp draw_regions(doc, used, layouts) do
+    page = %{doc | used: used, ops: [], finished: [], output: nil, links: []}
 
-    [{"PageHeader", doc.top, doc.header}, {"PageFooter", Layout.body_bottom(doc), doc.footer}]
-    |> Enum.reject(fn {_, _, {_, draw}} -> is_nil(draw) end)
-    |> Enum.map_reduce(page, fn {name, y, {height, draw}}, page ->
-      drawn = Layout.draw_positioned(%{page | cursor: y, ops: []}, y, draw, name)
-      box = [doc.left, doc.height - y - height, doc.width - doc.left, doc.height - y]
-      {{name, box, Enum.reverse(drawn.ops)}, drawn}
+    regions =
+      for layout <- Enum.uniq(layouts),
+          key <- [:header, :footer],
+          name = Page.region_name(layout, doc.initial_layout, key),
+          name != nil,
+          do: {name, layout, key}
+
+    regions
+    |> Enum.uniq_by(&elem(&1, 0))
+    |> Enum.map_reduce(page, fn {name, layout, key}, page ->
+      {height, draw} = Map.fetch!(layout, key)
+      y = if key == :header, do: layout.top, else: Layout.body_bottom(layout)
+      canvas = %{Map.merge(page, layout) | cursor: y, ops: []}
+      drawn = Layout.draw_positioned(canvas, y, draw, name)
+
+      box = [
+        layout.left,
+        layout.height - y - height,
+        layout.width - layout.left,
+        layout.height - y
+      ]
+
+      {{name, box, Enum.reverse(drawn.ops)}, Layout.copy_resources(page, drawn)}
     end)
   end
 
-  defp resources(doc, used, objects) do
-    {regions, doc} = draw_regions(doc, used)
+  defp resources(doc, used, layouts, objects) do
+    {regions, doc} = draw_regions(doc, used, layouts)
 
     {fonts, objects} =
       doc.used
@@ -179,8 +196,18 @@ defmodule Scribex.Writer do
     stream(data, false, dict)
   end
 
-  defp page_object(contents, annots),
-    do: ["<< /Type /Page /Parent 2 0 R /Contents ", contents, annots, " >>"]
+  defp page_object(contents, annots, layout) do
+    [
+      "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ",
+      Layout.number(layout.width),
+      " ",
+      Layout.number(layout.height),
+      "] /Contents ",
+      contents,
+      annots,
+      " >>"
+    ]
+  end
 
   defp annotations([], objects), do: {[], objects}
 
@@ -213,10 +240,6 @@ defmodule Scribex.Writer do
       int(length(kids)),
       " /Kids [",
       Enum.map(kids, &[ref(&1), " "]),
-      "] /MediaBox [0 0 ",
-      Layout.number(doc.width),
-      " ",
-      Layout.number(doc.height),
       "]",
       resources,
       " >>"
@@ -324,44 +347,29 @@ defmodule Scribex.Writer do
     outline_items(rest, parent, id, objects)
   end
 
-  defp pages(doc, contents) do
+  defp pages(doc, contents, layouts) do
     pages = contents ++ Enum.reverse([{doc.ops, doc.links} | doc.finished])
+    total = length(pages)
 
-    if doc.page_numbers do
-      total = length(pages)
-
-      pages
-      |> Enum.with_index(1)
-      |> Enum.map_reduce(doc.used, fn {{ops, links}, index}, used ->
-        number = number_page(%{doc | ops: [], used: used}, index, total)
-        {{[page_commands(doc, ops), number.ops], links}, number.used}
-      end)
-    else
-      {Enum.map(pages, fn {ops, links} -> {page_commands(doc, ops), links} end), doc.used}
-    end
+    pages
+    |> Enum.zip(layouts)
+    |> Enum.with_index(1)
+    |> Enum.map_reduce(doc.used, fn {{{ops, links}, layout}, index}, used ->
+      {number, used} = Page.number(doc, layout, used, index, total)
+      {{[page_commands(doc, layout, ops), number], links, layout}, used}
+    end)
   end
 
-  defp page_commands(doc, ops) do
+  defp page_commands(doc, layout, ops) do
     [
-      if(elem(doc.header, 1), do: "/PageHeader Do\n", else: []),
+      region_command(Page.region_name(layout, doc.initial_layout, :header)),
       Enum.reverse(ops),
-      if(elem(doc.footer, 1), do: "/PageFooter Do\n", else: [])
+      region_command(Page.region_name(layout, doc.initial_layout, :footer))
     ]
   end
 
-  defp number_page(doc, index, total) do
-    style = Layout.style(doc, font: :helvetica, size: 9, align: :right, color: "#526473")
-    glyphs = Layout.single_line("#{index} / #{total}", style)
-
-    Layout.draw_text_line(
-      doc,
-      glyphs,
-      style,
-      doc.width - doc.left,
-      doc.height - doc.top / 2 + 3,
-      0
-    )
-  end
+  defp region_command(nil), do: []
+  defp region_command(name), do: ["/", name, " Do\n"]
 
   # Page streams and annotations use IDs from 4. The catalog, page tree,
   # and metadata have reserved IDs 1..3 and can be emitted at the end.
@@ -402,7 +410,9 @@ defmodule Scribex.Writer do
       {:error, reason} -> raise File.Error, reason: reason, action: "get position", path: out.path
     end
 
-    {content_id, objects} = add({out.next, []}, stream(page_commands(doc, doc.ops), doc.compress))
+    {content_id, objects} =
+      add({out.next, []}, stream(page_commands(doc, hd(doc.layouts), doc.ops), doc.compress))
+
     {annots, {next, reversed}} = annotations(doc.links, objects)
     {body, offsets, offset} = pack(Enum.reverse(reversed), out.next, out.offset)
     write_bytes!(out.io, body, out.path)
@@ -423,7 +433,9 @@ defmodule Scribex.Writer do
     # Contents pages can be serialized after the body, but precede it in /Kids.
     {front, objects} =
       Enum.map_reduce(contents, {out.next, []}, fn {ops, links}, objects ->
-        {id, objects} = add(objects, stream(page_commands(doc, ops), doc.compress))
+        {id, objects} =
+          add(objects, stream(page_commands(doc, doc.initial_layout, ops), doc.compress))
+
         {annots, objects} = annotations(links, objects)
         {{id, annots, []}, objects}
       end)
@@ -433,25 +445,26 @@ defmodule Scribex.Writer do
 
     {kids, {objects, used}} =
       pages
+      |> Enum.zip(navigation.layouts)
       |> Enum.with_index(1)
-      |> Enum.map_reduce({objects, doc.used}, fn {{content_id, annots, _}, index},
+      |> Enum.map_reduce({objects, doc.used}, fn {{{content_id, annots, _}, layout}, index},
                                                  {objects, used} ->
         content = ref(content_id)
+        {number, used} = Page.number(doc, layout, used, index, total)
 
-        {contents, objects, used} =
-          if doc.page_numbers do
-            footer = number_page(%{doc | used: used}, index, total)
-            {id, objects} = add(objects, stream(footer.ops, doc.compress))
-            {["[", content, " ", ref(id), "]"], objects, footer.used}
+        {contents, objects} =
+          if number == [] do
+            {content, objects}
           else
-            {content, objects, used}
+            {id, objects} = add(objects, stream(number, doc.compress))
+            {["[", content, " ", ref(id), "]"], objects}
           end
 
-        {id, objects} = add(objects, page_object(contents, annots))
+        {id, objects} = add(objects, page_object(contents, annots, layout))
         {id, {objects, used}}
       end)
 
-    {resources, objects} = resources(doc, used, objects)
+    {resources, objects} = resources(doc, used, navigation.layouts, objects)
     {roots, {_next, reversed}} = roots(doc, kids, resources, navigation, objects)
     offsets = Enum.flat_map(pages, &elem(&1, 2))
     tail = serialize_tail(roots, Enum.reverse(reversed), offsets, out.offset)

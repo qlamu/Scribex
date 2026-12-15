@@ -21,6 +21,12 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - run: python3 -m pip install pypdf==6.21.4
+      - run: python3 -m pip install pypdf==6.21.4 pikepdf==10.18.4
       - run: sudo apt-get update && sudo apt-get install -y poppler-utils
-      - run: mix test --include reader
+      - run: mix test --warnings-as-errors --include reader
+      - name: Benchmark both writers
+        run: |
+          mix run bench/large_table.exs buffered tmp/buffered.pdf 10000
+          mix run bench/large_table.exs stream tmp/stream.pdf 10000
+      - name: Check generated PDFs with qpdf
+        run: python3 test/check_pdfs.py tmp

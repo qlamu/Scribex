@@ -34,7 +34,7 @@ The original `PDF.render(text)` and `PDF.write!(path, text)` APIs produce A4 tex
 - Circles, polygons, and rectangles accept `:fill`, `:stroke`, and `:line_width`. A fill by itself paints only the interior. Add `dash: {on, off}` to any outline or to `line/6` for repeating dashes measured in points. Colors accept hex strings or `{red, green, blue}` tuples with integer channels from 0 to 255.
 - `image(doc, x, y, image_bytes, width)` accepts JPEG or PNG bytes and preserves the aspect ratio. Supply pixels in display orientation. For example, `PDF.image(doc, 48, 48, File.read!("logo.png"), 96)` places a 96-point-wide logo. Reusing identical bytes across pages or in a repeating header shares one image and its transparency mask.
 - PNGs can be grayscale, RGB, or indexed, including Adam7-interlaced images. Alpha channels, palette transparency, and transparent color keys blend against the underlying page. The writer compares color keys at the source precision and scales 16-bit samples to 8 bits for PDF 1.4. Animated PNGs use the default image. JPEGs retain their original 8-bit grayscale or RGB data.
-- `add_page/1` forces a page break. `new/1` accepts `:a4`, `:a4_landscape`, `:letter`, or a custom `{width, height}` under `:size`. Margins may be a number or a `{horizontal, vertical}` pair. Optional page numbers appear in the bottom margin.
+- `add_page/1` forces a page break. Use `add_page/2` to change the size, orientation or margins of the next page and its continuations.
 
 ### Measuring and keeping content together
 
@@ -279,7 +279,23 @@ end)
 
 Shapes, lines and positioned text accept `:opacity` from 0 (transparent) to 1 (opaque). Shapes can override the fill and outline separately with `:fill_opacity` and `:stroke_opacity`. Both writers share identical gradients and opacity settings across pages and repeating headers and footers.
 
-## Repeating page headers and footers
+## Page sizes, margins and orientation
+
+`new/1` and `add_page/2` accept `:size` as `:a4`, `:a4_landscape`, `:letter`, `:letter_landscape` or a custom `{width, height}` in points. Use `orientation: :landscape` or `:portrait` to arrange those dimensions. A single margin applies on all sides. A pair sets horizontal and vertical margins independently.
+
+```elixir
+doc =
+  PDF.new(size: :letter, margin: 36)
+  |> PDF.paragraph("Summary")
+  |> PDF.add_page(orientation: :landscape, margin: {32, 24})
+  |> PDF.table([{"Account", {:flex, 1}}, {"Amount", 120, :right}], rows)
+  |> PDF.add_page(size: :letter, margin: 36)
+  |> PDF.paragraph("Notes")
+```
+
+Omitted dimensions and margins carry forward. Automatic breaks, form feeds and `add_page/1` keep the current layout. Change geometry between column sections. `page_size/1` returns the physical `{width, height}` in points, while `content_width/1` measures usable width. Generated contents pages use the initial size, margins and regular header and footer.
+
+### Repeating page headers and footers
 
 Pass `:header`, `:footer`, or both to `new/1` or `write_stream!/3`. Each takes a height in points and a callback that draws from the top-left corner of the reserved area.
 
@@ -291,11 +307,32 @@ PDF.new(
   footer: {18, fn page, x, y ->
     PDF.text(page, x, y + 10, "Warehouse operations", size: 9)
   end},
-  page_numbers: true
+  first_page: [header: nil, footer: nil],
+  page_numbers: [format: "Page {page} of {total}", align: :center]
 )
 ```
 
-The header starts at the top margin and the footer ends at the bottom margin. Paragraphs, tables, and flow blocks use the space between them. Built-in page numbers appear below the footer in the bottom margin. Use positioned drawing functions inside each callback. Text coordinates specify a baseline, so add the desired baseline offset to `y`. Each callback runs once during finalization and its drawing is clipped to the reserved rectangle and reused on every page, including explicit blank pages.
+The header starts at the top margin and the footer ends at the bottom margin. Paragraphs, tables and flow blocks use the space between them. The `:first_page` list can replace either region on the first body page with its own `{height, draw}` pair. Set a region to `nil` to reclaim its space. Omitted regions inherit the regular callbacks.
+
+Use positioned drawing functions inside each callback. Text coordinates specify a baseline, so add the desired baseline offset to `y`. Each active region runs once per distinct page size and margins at finalization. Its drawing is clipped to the reserved rectangle and reused on matching pages, including explicit blank pages.
+
+### Page numbering
+
+`page_numbers: true` prints `1 / 10` in the bottom right margin. Pass a keyword list to change `:format`, `:align` (`:left`, `:center`, `:right`), `:position` (`:top` or `:bottom`), `:font`, `:color` and `:size`. Reserve a vertical margin of at least 20 points and twice the number font size. The count includes contents and blank pages.
+
+Use the placeholders `{page}` and `{total}` in a template or return a single line from a callback. Return `nil` to omit a label. For example, to skip a cover and number the remaining pages from one, use the following options.
+
+```elixir
+PDF.new(page_numbers: [
+  position: :top,
+  format: fn
+    1, _ -> nil
+    page, total -> "Page #{page - 1} of #{total - 1}"
+  end
+])
+```
+
+Formatting only changes the printed label. Links and contents entries still refer to physical pages.
 
 ## Large reports
 
@@ -309,7 +346,7 @@ PDF.write_stream!("shipments.pdf", [page_numbers: true], fn doc ->
 end)
 ```
 
-To compare peak resident memory, run `mix compile` first, then time `mix run bench/large_table.exs buffered /tmp/report.pdf 10000` and repeat with `stream`. Use `/usr/bin/time -l` on macOS or `/usr/bin/time -v` on Linux.
+Run `mix compile` first, then `mix run bench/large_table.exs buffered /tmp/report.pdf 10000` and repeat with `stream`. Each run reports elapsed milliseconds, rows per second and output bytes. To compare peak resident memory in separate VMs, prefix each command with `/usr/bin/time -l` on macOS or `/usr/bin/time -v` on Linux.
 
 ## Vector Code 128 barcodes
 
@@ -360,6 +397,8 @@ The reader supports Unicode cmap formats 4 and 12. Text is laid out in logical o
 
 ## Run the example and tests
 
-From this package directory, run `mix run examples/dispatch.exs /tmp/dispatch.pdf` to generate the two-page dispatch register. Run `mix test` for the regression suite. The small test fonts contain original geometric shapes covering Unicode aliases and BMP/non-BMP mapping.
+Run `mix run examples/page_layouts.exs /tmp/print-run.pdf` for a portrait cover and landscape job list, or `mix run examples/dispatch.exs /tmp/dispatch.pdf` for the two-page dispatch register. Run `mix test` for the regression suite. The small test fonts contain original geometric shapes covering Unicode aliases and BMP/non-BMP mapping.
 
 CI also runs `mix test --include reader` with Python 3, `pypdf`, and Poppler’s `pdftoppm` installed. This checks text extraction, page totals and PNG transparency, and compares rendered pages with full and subset fonts from both writers.
+
+After running both 10,000-row benchmarks, CI checks generated PDFs with `python3 test/check_pdfs.py tmp`. This uses the test-only Python package `pikepdf` to run libqpdf syntax checks with recovery disabled. You can also pass individual PDF paths.

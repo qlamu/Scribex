@@ -1,6 +1,6 @@
 defmodule Scribex.Navigation do
   @moduledoc false
-  alias Scribex.{InlineText, Layout}
+  alias Scribex.{InlineText, Layout, Page}
 
   def contents_options(false), do: false
   def contents_options(true), do: contents_options([])
@@ -134,6 +134,8 @@ defmodule Scribex.Navigation do
 
     {contents, used, destinations} = contents(doc, bookmarks, destinations)
     offset = length(contents)
+    layouts = List.duplicate(doc.initial_layout, offset) ++ Enum.reverse(doc.layouts)
+    page_layouts = List.to_tuple(layouts)
 
     names =
       Map.new(destinations, fn {id, mark} -> {id, {mark.page + offset, mark.left, mark.top}} end)
@@ -148,11 +150,12 @@ defmodule Scribex.Navigation do
 
         {:page, n} = target, names ->
           if n > doc.page_index + offset, do: raise(ArgumentError, "unknown page #{n}")
-          Map.put(names, name(target), {n, doc.left, doc.height})
+          layout = elem(page_layouts, n - 1)
+          Map.put(names, name(target), {n, layout.left, layout.height})
       end)
 
     bookmarks = Enum.map(bookmarks, &%{&1 | page: &1.page + offset})
-    {%{doc | used: used}, contents, %{names: names, bookmarks: bookmarks}}
+    {%{doc | used: used}, contents, %{names: names, bookmarks: bookmarks, layouts: layouts}}
   end
 
   defp contents(%{table_of_contents: false} = doc, _, names), do: {[], doc.used, names}
@@ -162,17 +165,19 @@ defmodule Scribex.Navigation do
     opts = doc.table_of_contents
     style = Layout.style(doc, opts)
 
-    page = %{
-      doc
-      | cursor: Layout.body_top(doc),
-        finished: [],
-        output: nil,
-        ops: [],
-        links: [],
-        page_index: 1,
-        marks: [],
-        targets: MapSet.new()
-    }
+    page =
+      %{
+        doc
+        | layouts: [],
+          finished: [],
+          output: nil,
+          ops: [],
+          links: [],
+          page_index: 1,
+          marks: [],
+          targets: MapSet.new()
+      }
+      |> Page.start(doc.initial_layout)
 
     title = [
       font: Keyword.get(opts, :font, :helvetica_bold),

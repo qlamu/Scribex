@@ -102,7 +102,7 @@ defmodule Scribex.Columns do
         width = unit * weight
 
         blank = %{
-          state
+          %{Layout.copy_resources(doc, state) | marks: state.marks, targets: state.targets}
           | left: x,
             cursor: doc.cursor,
             page_index: doc.page_index,

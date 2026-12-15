@@ -1,6 +1,6 @@
 defmodule Scribex.Layout do
   @moduledoc false
-  alias Scribex.{Columns, Font, InlineText, Navigation, Typography}
+  alias Scribex.{Columns, Font, InlineText, Navigation, Page, Typography}
 
   def number(n) when is_integer(n), do: Integer.to_string(n)
   def number(n) when is_float(n), do: :erlang.float_to_binary(n, [:compact, decimals: 5])
@@ -21,13 +21,18 @@ defmodule Scribex.Layout do
   def color(_),
     do: raise(ArgumentError, "expected #RRGGBB or an RGB tuple of integers from 0 to 255")
 
-  def new_page(%{group: {:positioned, name, _}}),
+  def new_page(doc, opts \\ [])
+
+  def new_page(%{group: {:positioned, name, _}}, _),
     do: raise(ArgumentError, "#{name} must return the page with only positioned drawing")
 
-  def new_page(%{group: group}) when not is_nil(group),
+  def new_page(%{group: group}, _) when not is_nil(group),
     do: raise(ArgumentError, "keep_together group must fit on one page without page breaks")
 
-  def new_page(doc), do: doc |> finish_page() |> Columns.reset()
+  def new_page(doc, opts) do
+    layout = Page.next(doc, opts)
+    doc |> finish_page() |> Page.start(layout) |> Columns.reset()
+  end
 
   defp finish_page(%{output: nil} = doc),
     do: %{
@@ -35,8 +40,7 @@ defmodule Scribex.Layout do
       | finished: [{doc.ops, doc.links} | doc.finished],
         page_index: doc.page_index + 1,
         ops: [],
-        links: [],
-        cursor: body_top(doc)
+        links: []
     }
 
   defp finish_page(doc), do: Scribex.Writer.flush_page(doc)
@@ -47,6 +51,7 @@ defmodule Scribex.Layout do
   def body_bottom(doc), do: doc.height - doc.top - elem(doc.footer, 0)
   def remaining(doc), do: body_bottom(doc) - doc.cursor
   def capacity(doc), do: body_bottom(doc) - body_top(doc)
+  def max_capacity(doc), do: max(capacity(doc), capacity(Page.following(doc)))
 
   def style(doc, opts) do
     font = Keyword.get(opts, :font, :helvetica)
@@ -202,10 +207,16 @@ defmodule Scribex.Layout do
   # Translate both page operations and annotation rectangles on placement.
   def keep_together(doc, build) do
     token = make_ref()
-    top = body_top(doc)
+    # Measure once on the larger body, then translate onto the chosen page.
+    canvas =
+      if capacity(doc) < max_capacity(doc),
+        do: %{doc | header: doc.initial_layout.header, footer: doc.initial_layout.footer},
+        else: doc
+
+    top = body_top(canvas)
 
     blank = %{
-      doc
+      canvas
       | group: token,
         columns: if(doc.columns, do: %{width: width(doc)}),
         output: nil,
@@ -270,7 +281,7 @@ defmodule Scribex.Layout do
     unless is_number(reserve) and reserve >= 0,
       do: raise(ArgumentError, "keep_with_next must be nonnegative points")
 
-    if box > width(doc) or style.leading + reserve > capacity(doc) + 1.0e-8,
+    if box > width(doc) or style.leading + reserve > max_capacity(doc) + 1.0e-8,
       do: raise(ArgumentError, "paragraph does not fit the page")
 
     for key <- [:orphans, :widows] do
@@ -314,7 +325,7 @@ defmodule Scribex.Layout do
         lines = Enum.to_list(lines)
         height = length(lines) * style.leading + reserve
 
-        if :page_break in lines or height > capacity(doc) + 1.0e-8,
+        if :page_break in lines or height > max_capacity(doc) + 1.0e-8,
           do: raise(ArgumentError, "keep_together paragraph must fit on one page")
 
         draw_lines(ensure_room(doc, height), lines, style, box)
@@ -345,6 +356,9 @@ defmodule Scribex.Layout do
   end
 
   defp paginate(doc, lines, count, style, box, rules) do
+    if style.leading + rules.reserve > max_capacity(doc) + 1.0e-8,
+      do: raise(ArgumentError, "paragraph does not fit the page")
+
     available = remaining(doc) + 1.0e-8
     fits = floor(available / style.leading)
     height = count * style.leading + rules.reserve
@@ -356,7 +370,7 @@ defmodule Scribex.Layout do
       height <= available ->
         draw_lines(doc, lines, style, box)
 
-      take < rules.orphans and doc.cursor > body_top(doc) ->
+      fits == 0 or count == 1 or (take < rules.orphans and doc.cursor > body_top(doc)) ->
         needed = min(height, rules.orphans * style.leading)
         paginate(Columns.advance(doc, needed), lines, count, style, box, rules)
 
@@ -444,12 +458,21 @@ defmodule Scribex.Layout do
     doc
   end
 
-  def ensure_room(doc, height),
-    do: if(remaining(doc) + 1.0e-8 < height, do: Columns.advance(doc, height), else: doc)
+  def ensure_room(doc, height) do
+    page = if remaining(doc) + 1.0e-8 < height, do: Columns.advance(doc, height), else: doc
+
+    if remaining(page) + 1.0e-8 < height,
+      do: raise(ArgumentError, "content exceeds the page body")
+
+    page
+  end
 
   def flow_block(doc, height, draw) do
     positive!(height, :height)
-    if height > capacity(doc), do: raise(ArgumentError, "block is taller than the content area")
+
+    if height > max_capacity(doc),
+      do: raise(ArgumentError, "block is taller than the content area")
+
     page = ensure_room(doc, height)
     drawn = draw_positioned(page, page.cursor, draw, "flow block")
     %{drawn | cursor: page.cursor + height}

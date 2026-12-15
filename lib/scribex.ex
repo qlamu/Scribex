@@ -23,6 +23,7 @@ defmodule Scribex do
     JPEG,
     Layout,
     Navigation,
+    Page,
     PNG,
     TrueType,
     Writer
@@ -37,6 +38,8 @@ defmodule Scribex do
             cursor: 48,
             group: nil,
             columns: nil,
+            layouts: [],
+            initial_layout: nil,
             finished: [],
             output: nil,
             ops: [],
@@ -94,16 +97,24 @@ defmodule Scribex do
   ]
 
   @doc """
-  Start a document. Options include `:size` (`:a4`, `:letter`, `:a4_landscape`
-  or `{width, height}`), `:margin` (points or `{horizontal, vertical}`),
+  Start a document. Options include `:size` (`:a4`, `:letter`, `:a4_landscape`,
+  `:letter_landscape` or `{width, height}`), `:orientation` (`:portrait` or
+  `:landscape`), `:margin` (points or `{horizontal, vertical}`),
   `:title`, `:author`, `:compress`, `:page_numbers`, `:header` and `:footer`.
 
   Set either `:header` or `:footer` to `{height, fn page, x, y -> ... end}`.
   The callback receives the region's top-left corner in points. Return the page
   after drawing with positioned primitives such as `text/5` or `image/5`.
-  Each callback runs once per render, with access to registered fonts. Its drawing
-  is clipped to the reserved region and repeated on every page, including empty
-  pages. Built-in page numbers appear in the bottom margin below the footer.
+  Each callback runs once per distinct page geometry at render time. Its drawing
+  is clipped to the reserved region and repeated on matching pages. Override
+  the first body page with `first_page: [header: {height, draw}, footer: nil]`.
+  Contents pages use the initial size, margins and regular regions.
+
+  Set `page_numbers: true` for current and total page counts or supply a keyword
+  list with `:format`, `:align`, `:position` (`:top` or `:bottom`), `:font`, `:size`
+  and `:color`. The format accepts a template such as `"Page {page} of {total}"`
+  or a function of the two counts returning a string or `nil` to skip a page.
+  The vertical margin must be at least 20 points and twice the number font size.
 
   Set `table_of_contents: true` to prepend linked contents pages based on the
   bookmarks. Pass a keyword list to customize `:title`, `:font`, `:fallback`, `:size`,
@@ -114,6 +125,8 @@ defmodule Scribex do
     opts =
       Keyword.validate!(opts,
         size: :a4,
+        orientation: :as_given,
+        first_page: [],
         margin: 48,
         title: "",
         author: "",
@@ -124,38 +137,10 @@ defmodule Scribex do
         page_numbers: false
       )
 
-    {w, h} =
-      case opts[:size] do
-        :a4 -> {595.28, 841.89}
-        :letter -> {612, 792}
-        :a4_landscape -> {841.89, 595.28}
-        {w, h} when is_number(w) and is_number(h) -> {w, h}
-        _ -> raise ArgumentError, "invalid page size"
-      end
-
-    {mx, my} =
-      case opts[:margin] do
-        {mx, my} -> {mx, my}
-        n -> {n, n}
-      end
-
-    unless is_number(mx) and is_number(my) and mx >= 0 and my >= 0 and w > 2 * mx and h > 2 * my,
-      do: raise(ArgumentError, "margins must leave a positive content area")
-
     unless is_boolean(opts[:compress]), do: raise(ArgumentError, "compress must be boolean")
 
-    {header_height, _} = header = page_region!(opts[:header], :header)
-    {footer_height, _} = footer = page_region!(opts[:footer], :footer)
-
-    if h - 2 * my <= header_height + footer_height,
-      do: raise(ArgumentError, "header and footer must leave a positive body height")
-
-    unless is_boolean(opts[:page_numbers]) and (not opts[:page_numbers] or my >= 20),
-      do:
-        raise(
-          ArgumentError,
-          "page_numbers must be boolean and needs a vertical margin of 20 points"
-        )
+    unless is_list(opts[:first_page]),
+      do: raise(ArgumentError, "first_page must be a keyword list")
 
     for key <- [:title, :author] do
       unless is_binary(opts[key]) and String.valid?(opts[key]),
@@ -163,33 +148,14 @@ defmodule Scribex do
     end
 
     %__MODULE__{
-      width: w,
-      height: h,
-      left: mx,
-      top: my,
-      header: header,
-      footer: footer,
       table_of_contents: Navigation.contents_options(opts[:table_of_contents]),
-      cursor: my + header_height,
       title: opts[:title],
       author: opts[:author],
-      page_numbers: opts[:page_numbers],
+      page_numbers: Page.numbers(opts[:page_numbers]),
       compress: opts[:compress]
     }
+    |> Page.init(opts)
   end
-
-  defp page_region!(nil, _name), do: {0, nil}
-
-  defp page_region!({height, draw}, _name)
-       when is_number(height) and height > 0 and is_function(draw, 3),
-       do: {height, draw}
-
-  defp page_region!(_, name),
-    do:
-      raise(
-        ArgumentError,
-        "#{name} expects {height, draw} with a positive height and a 3-argument callback"
-      )
 
   @doc """
   Register a static TrueType font. Used fonts are subset at render time unless
@@ -207,8 +173,17 @@ defmodule Scribex do
     %{doc | fonts: Map.put(doc.fonts, key, %{font | subset: subset and font.subset})}
   end
 
-  @doc "Start another page with the document's page size and margins."
-  def add_page(doc), do: Layout.new_page(doc)
+  @doc """
+  Start another page, inheriting the current dimensions and margins. Override
+  `:size`, `:orientation` or `:margin` to change this and subsequent pages.
+  Change geometry outside column blocks.
+  """
+  @spec add_page(t(), keyword()) :: t()
+  def add_page(doc, opts \\ []), do: Layout.new_page(doc, opts)
+
+  @doc "Current physical page width and height in points, including margins."
+  @spec page_size(t()) :: {number(), number()}
+  def page_size(doc), do: {doc.width, doc.height}
 
   @doc """
   Arranges content in columns with a gap in points (default 16). Pass an
@@ -267,7 +242,7 @@ defmodule Scribex do
   @doc "Advance to the next suitable column or page if fewer than the requested points remain."
   @spec ensure_space(t(), number()) :: t()
   def ensure_space(doc, height) when is_number(height) and height >= 0 do
-    if height > Layout.capacity(doc) + 1.0e-8,
+    if height > Layout.max_capacity(doc) + 1.0e-8,
       do: raise(ArgumentError, "space exceeds the page body")
 
     Layout.ensure_room(doc, height)

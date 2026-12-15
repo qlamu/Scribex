@@ -14,7 +14,19 @@ build = fn doc ->
   Scribex.table(doc, [{"Reference", 130}, {"Description", 230}, {"Units", 90, :right}], rows)
 end
 
-case mode do
-  "buffered" -> Scribex.write!(path, build.(Scribex.new(page_numbers: true)))
-  "stream" -> Scribex.write_stream!(path, [page_numbers: true], build)
-end
+opts = [page_numbers: [format: "Page {page} of {total}"]]
+
+{micros, :ok} =
+  :timer.tc(fn ->
+    case mode do
+      "buffered" -> Scribex.write!(path, build.(Scribex.new(opts)))
+      "stream" -> Scribex.write_stream!(path, opts, build)
+      _ -> raise ArgumentError, "mode must be buffered or stream"
+    end
+  end)
+
+rate = round(count * 1_000_000 / max(micros, 1))
+
+IO.puts(
+  "#{mode} rows=#{count} elapsed_ms=#{div(micros, 1000)} rows_per_second=#{rate} bytes=#{File.stat!(path).size}"
+)

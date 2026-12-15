@@ -1,6 +1,6 @@
 defmodule Scribex.Table do
   @moduledoc false
-  alias Scribex.{Columns, Layout, Navigation}
+  alias Scribex.{Columns, Layout, Navigation, Page}
   alias Scribex.Table.Grid
 
   @epsilon 1.0e-8
@@ -102,7 +102,7 @@ defmodule Scribex.Table do
     header = wrap(doc, [table.labels], edges)
     header_height = hd(heights(header))
 
-    if header_height > Layout.capacity(doc) + @epsilon,
+    if header_height > Layout.max_capacity(doc) + @epsilon,
       do: raise(ArgumentError, "table header is taller than the page")
 
     Map.merge(table, %{
@@ -189,7 +189,10 @@ defmodule Scribex.Table do
   defp place(doc, rows, table) do
     heights = heights(rows)
     heading_height = if table.started, do: 0, else: table.heading.height
-    room = Layout.capacity(doc) - heading_height - table.header_height
+    # A first-page region can leave more or less space than the standard body.
+    # Keep a group intact if it can fit here or on the next fresh page.
+    capacity = max(Layout.remaining(doc), Layout.capacity(Page.following(doc)))
+    room = capacity - heading_height - table.header_height
     needed = required_height(doc, rows, Enum.sum(heights), room)
 
     page =
@@ -219,7 +222,7 @@ defmodule Scribex.Table do
   defp start(doc, table, height) do
     needed = table.heading.height + table.header_height + height
 
-    if needed > Layout.capacity(doc) + @epsilon,
+    if needed > Layout.max_capacity(doc) + @epsilon,
       do: raise(ArgumentError, "table heading and header must fit on one page")
 
     page = doc |> Layout.ensure_room(needed) |> Navigation.place(table.heading.entry)
@@ -232,8 +235,12 @@ defmodule Scribex.Table do
     draw_header(page, table)
   end
 
-  defp draw_header(doc, table),
-    do: draw_rows(doc, table, table.header, [table.header_height], true)
+  defp draw_header(doc, table) do
+    if table.header_height > Layout.remaining(doc) + @epsilon,
+      do: raise(ArgumentError, "table header is taller than the page")
+
+    draw_rows(doc, table, table.header, [table.header_height], true)
+  end
 
   defp fragments(doc, table, rows, heights) do
     available = Layout.remaining(doc)
@@ -243,13 +250,14 @@ defmodule Scribex.Table do
     else
       {head, sizes, tail} = split(rows, heights, available)
       tail_heights = heights(tail)
-      room = Layout.capacity(doc) - table.header_height
+      capacity = Layout.capacity(Page.following(doc))
+      room = capacity - table.header_height
       needed = table.header_height + required_height(doc, tail, hd(tail_heights), room)
 
       page =
         doc
         |> draw_rows(table, head, sizes)
-        |> Columns.advance(min(needed, Layout.capacity(doc)))
+        |> Columns.advance(min(needed, capacity))
         |> draw_header(table)
 
       fragments(page, table, tail, tail_heights)
