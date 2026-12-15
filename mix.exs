@@ -17,12 +17,13 @@ defmodule Scribex.MixProject do
         licenses: ["MIT"],
         links: %{"GitHub" => @source_url, "Changelog" => @source_url <> "/blob/main/CHANGELOG.md"},
         files:
-          ~w(lib/**/*.ex examples/*.exs mix.exs .formatter.exs README.md CHANGELOG.md LICENSE)
+          ~w(lib/**/*.ex examples/*.exs assets/scribex.png mix.exs .formatter.exs README.md CHANGELOG.md LICENSE)
       ],
       deps: [{:ex_doc, "~> 0.38.0", only: :docs, runtime: false}],
       docs: [
         main: "readme",
-        extras: ["README.md", "CHANGELOG.md", "LICENSE"],
+        assets: %{"assets" => "assets"},
+        extras: [{"README.md", title: "Scribex"}, "CHANGELOG.md", "LICENSE"],
         source_ref: "v#{@version}"
       ]
     ]

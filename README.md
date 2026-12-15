@@ -1,6 +1,6 @@
-# Scribex
+[![Scribex — Generate PDFs in pure Elixir](assets/scribex.png)](https://qlamu.github.io/Scribex/)
 
-[Explore the examples](https://qlamu.github.io/Scribex/#examples) · [API reference](https://qlamu.github.io/Scribex/docs/Scribex.html)
+[Visit the Scribex website](https://qlamu.github.io/Scribex/) · [Explore the examples](https://qlamu.github.io/Scribex/#examples) · [API reference](https://qlamu.github.io/Scribex/docs/Scribex.html)
 
 Generate PDF 1.4 documents directly in Elixir. Scribex uses Elixir 1.15+ and Erlang/OTP, including the built-in zlib compressor. Your application needs no runtime dependencies, native extensions, network calls or external renderer to generate PDFs.
 

@@ -16,7 +16,7 @@ unless metadata =~ ~r/\{<<"requirements">>,\s*\[\]\}\./,
 :ok = :erl_tar.extract({:binary, contents}, [:compressed, cwd: String.to_charlist(dir)])
 
 for path <-
-      ~w(LICENSE CHANGELOG.md README.md mix.exs examples/dispatch.exs examples/page_layouts.exs) do
+      ~w(LICENSE CHANGELOG.md README.md assets/scribex.png mix.exs examples/dispatch.exs examples/page_layouts.exs) do
   unless File.regular?(Path.join(dir, path)), do: raise("missing package file #{path}")
 end
 
