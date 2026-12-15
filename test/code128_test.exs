@@ -24,9 +24,7 @@ defmodule Scribex.Code128Test do
     pdf = Scribex.render(result)
 
     assert pdf ==
-             Scribex.render(
-               Scribex.code128(doc, 20, 15, "AIM", height: 30, module_width: 1.5)
-             )
+             Scribex.render(Scribex.code128(doc, 20, 15, "AIM", height: 30, module_width: 1.5))
 
     assert pdf =~ "q 1.5 0 0 30 20 105 cm\n1 g 0 0 88 1 re f\n0 g\n"
     assert pdf =~ "10 0 2 1 re\n13 0 1 1 re\n16 0 1 1 re\n"

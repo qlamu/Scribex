@@ -23,7 +23,15 @@ jobs:
           python-version: '3.12'
       - run: python3 -m pip install pypdf==6.21.4 pikepdf==10.18.4
       - run: sudo apt-get update && sudo apt-get install -y poppler-utils
+      - run: mix local.hex --force
+      - run: mix format --check-formatted
       - run: mix test --warnings-as-errors --include reader
+      - name: Build the reference and verify the release archive
+        run: |
+          mix deps.get --only docs --check-locked
+          mix docs --warnings-as-errors
+          mix hex.build --output tmp/scribex.tar
+          elixir test/check_package.exs tmp/scribex.tar
       - name: Benchmark both writers
         run: |
           mix run bench/large_table.exs buffered tmp/buffered.pdf 10000

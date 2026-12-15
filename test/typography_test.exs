@@ -13,7 +13,7 @@ defmodule Scribex.TypographyTest do
     entries = [{?Á, {1, 5, 650}}, {?Α, {2, 2, 650}}, {?A, {3, 2, 650}}]
     {embedded, mapped} = TrueType.Subset.embed(font, entries)
     assert mapped == [{?Á, {1, 4, 650}}, {?Α, {2, 1, 650}}, {?A, {3, 1, 650}}]
-    assert embedded.name =~ ~r/^[A-Z]{6}\+SimplePDFTest-Regular$/
+    assert embedded.name =~ ~r/^[A-Z]{6}\+ScribexTest-Regular$/
     assert embedded.data == elem(TrueType.Subset.embed(font, Enum.reverse(entries)), 0).data
     subset = TrueType.parse!(embedded.data)
     assert subset.glyph_count == 5

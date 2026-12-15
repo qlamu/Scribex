@@ -8,6 +8,7 @@ defmodule Scribex.Code128 do
 
   @enforce_keys [:codewords, :modules]
   defstruct [:codewords, :modules]
+  @typedoc "Encoded codewords and the total width including quiet zones."
   @type t :: %__MODULE__{codewords: [0..106], modules: pos_integer()}
   @quiet 10
 
@@ -26,7 +27,13 @@ defmodule Scribex.Code128 do
     114131 311141 411131 211412 211214 211232 2331112
   ) |> List.to_tuple()
 
-  @doc "Return the codewords and the total width in modules, including both ten-module quiet zones."
+  @doc """
+  Return the codewords and total width in modules, including both ten-module
+  quiet zones. Reuse the result with `Scribex.code128/5`.
+
+      iex> Scribex.Code128.encode!("AIM").modules
+      88
+  """
   @spec encode!(binary()) :: t()
   def encode!(data) when is_binary(data) and byte_size(data) > 0 do
     empty = %{a: {0, []}, b: {0, []}, c: {0, []}}

@@ -1,7 +1,32 @@
 defmodule Scribex.MixProject do
   use Mix.Project
 
+  @version "1.0.0"
+  @source_url "https://github.com/qlamu/Scribex"
+
   def project do
-    [app: :scribex, version: "0.9.0", elixir: "~> 1.15", deps: []]
+    [
+      app: :scribex,
+      version: @version,
+      elixir: "~> 1.15",
+      name: "Scribex",
+      description:
+        "Generate PDF 1.4 documents in pure Elixir with flowing text, tables, graphics and streaming output.",
+      source_url: @source_url,
+      package: [
+        licenses: ["MIT"],
+        links: %{"GitHub" => @source_url, "Changelog" => @source_url <> "/blob/main/CHANGELOG.md"},
+        files:
+          ~w(lib/**/*.ex examples/*.exs mix.exs .formatter.exs README.md CHANGELOG.md LICENSE)
+      ],
+      deps: [{:ex_doc, "~> 0.38.0", only: :docs, runtime: false}],
+      docs: [
+        main: "readme",
+        extras: ["README.md", "CHANGELOG.md", "LICENSE"],
+        source_ref: "v#{@version}"
+      ]
+    ]
   end
+
+  def cli, do: [preferred_envs: [docs: :docs, "hex.publish": :docs]]
 end

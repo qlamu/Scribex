@@ -9,7 +9,9 @@ defmodule Scribex.QRCode do
   @quiet 4
   @enforce_keys [:rows, :version, :mask, :modules, :error_correction]
   defstruct @enforce_keys
+  @typedoc "Error correction level, from low to high."
   @type level :: :l | :m | :q | :h
+  @typedoc "Encoded QR symbol. Rows omit the quiet zone included in the module count."
   @type t :: %__MODULE__{
           rows: [binary()],
           version: 1..40,
@@ -23,6 +25,11 @@ defmodule Scribex.QRCode do
   `:version` (default `:auto`, the smallest version that fits the segment).
   `modules` measures the full side including the four-module quiet zone at
   each edge. Each row contains one byte (0 or 1) per symbol module, top first.
+  Reuse the result with `Scribex.qr_code/5`.
+
+      iex> symbol = Scribex.QRCode.encode!("HELLO", error_correction: :m)
+      iex> {symbol.version, length(symbol.rows), symbol.modules}
+      {1, 21, 29}
   """
   @spec encode!(binary(), keyword()) :: t()
   def encode!(data, opts \\ []) when is_binary(data) do

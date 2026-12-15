@@ -13,7 +13,39 @@ defmodule Scribex do
   Coordinates are points from the top left. Flow starts below the top margin and any header.
   Paragraphs and tables advance the cursor and paginate. Positioned primitives
   leave the cursor in place and may intentionally draw outside the page.
+
+  ## Choosing an output
+
+  Use `render/1` for a binary, `to_iodata/1` to avoid flattening the output,
+  or `write!/2` to save a buffered document. For a large report,
+  `write_stream!/3` writes completed pages as the builder runs.
+
+      iex> doc = Scribex.new() |> Scribex.paragraph("Hello")
+      iex> pdf = Scribex.render(doc)
+      iex> String.starts_with?(pdf, "%PDF-1.4")
+      true
+      iex> IO.iodata_to_binary(Scribex.to_iodata(doc)) == pdf
+      true
+
+  ## Data and errors
+
+  Use UTF-8 text. Built-in fonts use WinAnsi. For additional characters,
+  register a static TrueType font with `register_font/4`. Image and font
+  arguments are file contents. Supply trusted input files.
+
+  Each call returns a new document. Always use the returned value. Invalid
+  layout options and missing glyphs raise `ArgumentError`. Some checks,
+  including unresolved links and repeating regions, run during finalization.
+  Exceptions from builders, drawing callbacks and row streams propagate.
   """
+  @moduledoc groups: [
+               "Documents and pages",
+               "Text and tables",
+               "Flow layout",
+               "Drawing",
+               "Navigation",
+               "Output"
+             ]
 
   alias Scribex.{
     Columns,
@@ -60,10 +92,15 @@ defmodule Scribex do
             title: "",
             author: ""
 
+  @typedoc "Document state. Use the public functions to inspect and update it."
   @opaque t :: %__MODULE__{}
+  @typedoc "A buffered document or plain UTF-8 text for the shorthand output functions."
   @type source :: t() | String.t()
+  @typedoc "A callback that returns the updated column document."
   @type column_builder :: (t() -> t())
+  @typedoc "An absolute URI, a #name or named destination, or a one-based physical page."
   @type link :: String.t() | {:dest, String.t()} | {:page, pos_integer()}
+  @typedoc "A string or a styled run inside a paragraph or table cell."
   @type span ::
           String.t()
           | {String.t(),
@@ -78,11 +115,26 @@ defmodule Scribex do
                underline: boolean(),
                strikethrough: boolean()
              ]}
+  @typedoc "A column width in points, an automatically measured width or a proportional share."
+  @type column_width :: number() | :auto | {:flex, number()}
+  @typedoc "A cell value, optionally paired with cell layout options. Lists may contain inline spans."
+  @type cell :: String.Chars.t() | [span()] | {String.Chars.t() | [span()], keyword()}
+  @typedoc "Column label, width and optional alignment."
+  @type column ::
+          {cell(), column_width()} | {cell(), column_width(), :left | :center | :right | :justify}
+  @typedoc "One absolute path operation in top-left page coordinates."
   @type path_command ::
           {:move_to, number(), number()}
           | {:line_to, number(), number()}
           | {:curve_to, number(), number(), number(), number(), number(), number()}
           | :close
+  @typedoc "A clipping outline expressed as a geometric primitive or a nonempty path."
+  @type clip_shape ::
+          {:rect, number(), number(), number(), number()}
+          | {:rounded_rect, number(), number(), number(), number(), number()}
+          | {:circle, number(), number(), number()}
+          | {:ellipse, number(), number(), number(), number()}
+          | [path_command(), ...]
   @type_keys Scribex.Typography.keys()
   @style_keys [:font, :size, :leading, :color, :align | @type_keys]
   @paragraph_keys [
@@ -96,6 +148,7 @@ defmodule Scribex do
     :widows | @style_keys
   ]
 
+  @doc group: "Documents and pages"
   @doc """
   Start a document. Options include `:size` (`:a4`, `:letter`, `:a4_landscape`,
   `:letter_landscape` or `{width, height}`), `:orientation` (`:portrait` or
@@ -119,6 +172,12 @@ defmodule Scribex do
   Set `table_of_contents: true` to prepend linked contents pages based on the
   bookmarks. Pass a keyword list to customize `:title`, `:font`, `:fallback`, `:size`,
   `:leading`, `:color` and `:indent`.
+
+      iex> page = Scribex.new(size: :letter, margin: {36, 24})
+      iex> Scribex.content_width(page)
+      540
+      iex> Scribex.remaining_height(page)
+      744
   """
   @spec new(keyword()) :: t()
   def new(opts \\ []) do
@@ -157,6 +216,7 @@ defmodule Scribex do
     |> Page.init(opts)
   end
 
+  @doc group: "Text and tables"
   @doc """
   Register a static TrueType font. Used fonts are subset at render time unless
   their embedding flags forbid it. Set `subset: false` to embed the full font.
@@ -173,18 +233,25 @@ defmodule Scribex do
     %{doc | fonts: Map.put(doc.fonts, key, %{font | subset: subset and font.subset})}
   end
 
+  @doc group: "Documents and pages"
   @doc """
   Start another page, inheriting the current dimensions and margins. Override
   `:size`, `:orientation` or `:margin` to change this and subsequent pages.
   Change geometry outside column blocks.
+
+      iex> doc = Scribex.new(size: :letter) |> Scribex.add_page(orientation: :landscape)
+      iex> Scribex.page_size(doc)
+      {792, 612}
   """
   @spec add_page(t(), keyword()) :: t()
   def add_page(doc, opts \\ []), do: Layout.new_page(doc, opts)
 
+  @doc group: "Documents and pages"
   @doc "Current physical page width and height in points, including margins."
   @spec page_size(t()) :: {number(), number()}
   def page_size(doc), do: {doc.width, doc.height}
 
+  @doc group: "Flow layout"
   @doc """
   Arranges content in columns with a gap in points (default 16). Pass an
   integer and a single callback for continuous flow. Pass a list of relative
@@ -207,19 +274,23 @@ defmodule Scribex do
     columns(doc, widths, opts, build)
   end
 
+  @doc group: "Flow layout"
   @doc "Like `columns/3`, with the callback or list of callbacks as the last argument."
   @spec columns(t(), pos_integer() | [number()], keyword(), column_builder() | [column_builder()]) ::
           t()
   def columns(doc, widths, opts, build), do: Columns.draw(doc, widths, opts, build)
 
+  @doc group: "Flow layout"
   @doc "Move to the next continuous column, starting a page after the last column."
   @spec next_column(t()) :: t()
   def next_column(doc), do: Columns.next(doc)
 
+  @doc group: "Navigation"
   @doc "Name the current flow position for internal links. IDs must be unique UTF-8 strings."
   @spec destination(t(), String.t()) :: t()
   def destination(doc, id), do: Navigation.place(doc, Navigation.entry(nil, id: id))
 
+  @doc group: "Navigation"
   @doc """
   Add a PDF bookmark at the current cursor. Set `:id` to also name the destination.
   The first bookmark has level 1. Increase `:level` by one to start a child list.
@@ -231,14 +302,17 @@ defmodule Scribex do
     Navigation.place(doc, Navigation.entry(title, Keyword.put(opts, :bookmark, true)))
   end
 
+  @doc group: "Flow layout"
   @doc "Usable width in points of the current column or page body."
   @spec content_width(t()) :: number()
   def content_width(doc), do: Layout.width(doc)
 
+  @doc group: "Flow layout"
   @doc "Points available below the cursor, above the footer and bottom margin."
   @spec remaining_height(t()) :: number()
   def remaining_height(doc), do: max(0, Layout.remaining(doc))
 
+  @doc group: "Flow layout"
   @doc "Advance to the next suitable column or page if fewer than the requested points remain."
   @spec ensure_space(t(), number()) :: t()
   def ensure_space(doc, height) when is_number(height) and height >= 0 do
@@ -250,6 +324,7 @@ defmodule Scribex do
 
   def ensure_space(_, _), do: raise(ArgumentError, "space must be nonnegative")
 
+  @doc group: "Flow layout"
   @doc "Advance by the given points, moving the entire gap to a fresh column or page if necessary."
   @spec space(t(), number()) :: t()
   def space(doc, height) do
@@ -257,6 +332,7 @@ defmodule Scribex do
     %{page | cursor: page.cursor + height}
   end
 
+  @doc group: "Flow layout"
   @doc """
   Lay out a group of flow elements once and place it on one page. Use
   `flow_block/3` for graphics relative to the group. A page break or a group
@@ -265,6 +341,7 @@ defmodule Scribex do
   @spec keep_together(t(), (t() -> t())) :: t()
   def keep_together(doc, build) when is_function(build, 1), do: Layout.keep_together(doc, build)
 
+  @doc group: "Flow layout"
   @doc """
   Reserve a block of the given height, starting a fresh page if necessary.
   The callback receives the document and the top-left coordinates in points.
@@ -275,6 +352,7 @@ defmodule Scribex do
   def flow_block(doc, height, draw) when is_function(draw, 3),
     do: Layout.flow_block(doc, height, draw)
 
+  @doc group: "Drawing"
   @doc """
   Register a reusable PDF Form XObject. The callback draws once on a local
   canvas with its top-left corner at (0, 0). The component bounds clip the
@@ -283,6 +361,7 @@ defmodule Scribex do
   @spec register_component(t(), atom() | String.t(), {number(), number()}, (t() -> t())) :: t()
   def register_component(doc, key, size, draw), do: Component.register(doc, key, size, draw)
 
+  @doc group: "Drawing"
   @doc """
   Draw a registered component at the given top-left point. An optional
   `:width` scales the component proportionally. Leaves the flow cursor in place.
@@ -290,6 +369,7 @@ defmodule Scribex do
   @spec component(t(), number(), number(), atom() | String.t(), keyword()) :: t()
   def component(doc, x, y, key, opts \\ []), do: Component.place(doc, x, y, key, opts)
 
+  @doc group: "Text and tables"
   @doc """
   Flow a string or a list of inline spans as one paragraph. Spans are strings or
   `{text, options}` pairs with optional `:font`, `:color` and `:link`. A link can
@@ -315,6 +395,7 @@ defmodule Scribex do
     Layout.paragraph(doc, text, Keyword.validate!(opts, @paragraph_keys))
   end
 
+  @doc group: "Text and tables"
   @doc """
   Measure wrapped text without drawing. Height is line count times leading,
   excluding unused space at page breaks. Accepts the same text and options as `paragraph/3`.
@@ -325,12 +406,21 @@ defmodule Scribex do
     Layout.measure_paragraph(doc, text, Keyword.validate!(opts, @paragraph_keys))
   end
 
-  @doc "Measure a single line in points, including font fallback, kerning, character spacing and script scaling."
+  @doc group: "Text and tables"
+  @doc """
+  Measure a single line in points, including font fallback, kerning,
+  character spacing and script scaling. Measurement leaves the document unchanged.
+
+      iex> Scribex.measure(Scribex.new(), "ABC", font: :courier, size: 10, character_spacing: 1)
+      20.0
+  """
+  @spec measure(t(), String.t(), keyword()) :: number()
   def measure(doc, text, opts \\ []) do
     style = Layout.style(doc, Keyword.validate!(opts, [:font, :size | @type_keys]))
     text |> Layout.single_line(style) |> Layout.advance(style.size)
   end
 
+  @doc group: "Drawing"
   @doc """
   Transform positioned drawing inside a callback. Scale first, rotate clockwise
   in degrees around `:origin` (default `{0, 0}`), then apply `:translate`.
@@ -340,6 +430,7 @@ defmodule Scribex do
   @spec transform(t(), keyword(), (t() -> t())) :: t()
   def transform(doc, opts, draw), do: Graphics.transform(doc, opts, draw)
 
+  @doc group: "Drawing"
   @doc "Keyword form of `transform/3`."
   @spec transform(t(), keyword()) :: t()
   def transform(doc, opts) do
@@ -347,19 +438,22 @@ defmodule Scribex do
     transform(doc, opts, draw)
   end
 
+  @doc group: "Drawing"
   @doc """
   Clip positioned drawing to a path command list, `{:rect, x, y, w, h}`,
   `{:rounded_rect, x, y, w, h, radius}`, `{:circle, x, y, radius}`, or
   `{:ellipse, x, y, rx, ry}`. Nested clips intersect.
   """
-  @spec clip(t(), tuple() | [path_command()], (t() -> t())) :: t()
+  @spec clip(t(), clip_shape(), (t() -> t())) :: t()
   def clip(doc, path, draw), do: Graphics.clip(doc, path, draw)
 
+  @doc group: "Text and tables"
   @doc """
   Draw a line with its baseline at y. For centered or right alignment, x is the
   anchor. Accepts `:opacity` from 0 to 1 and the typography options of `paragraph/3`.
   Justification requires wrapped text.
   """
+  @spec text(t(), number(), number(), String.t(), keyword()) :: t()
   def text(doc, x, y, text, opts \\ []) when is_number(x) and is_number(y) do
     style =
       Layout.style(
@@ -374,6 +468,7 @@ defmodule Scribex do
     end)
   end
 
+  @doc group: "Drawing"
   @doc "Draw a line with optional :color, :width, :opacity and :dash ({on, off} in points)."
   @spec line(t(), number(), number(), number(), number(), keyword()) :: t()
   def line(doc, x1, y1, x2, y2, opts \\ []) do
@@ -394,6 +489,7 @@ defmodule Scribex do
     end)
   end
 
+  @doc group: "Drawing"
   @doc """
   Draw a rectangle from its top-left corner. Closed shapes accept `:fill`,
   `:stroke`, `:line_width` and `:dash` (a pair of positive on/off lengths in points).
@@ -409,30 +505,35 @@ defmodule Scribex do
     paint_shape(doc, path, opts)
   end
 
+  @doc group: "Drawing"
   @doc "Draw a rectangle with circular corners. Radius must fit within half the shorter side."
   @spec rounded_rect(t(), number(), number(), number(), number(), number(), keyword()) :: t()
   def rounded_rect(doc, x, y, w, h, radius, opts \\ []) do
     paint_shape(doc, Graphics.path(doc, {:rounded_rect, x, y, w, h, radius}), opts)
   end
 
+  @doc group: "Drawing"
   @doc "Draw an ellipse centered at (cx, cy) with horizontal and vertical radii."
   @spec ellipse(t(), number(), number(), number(), number(), keyword()) :: t()
   def ellipse(doc, cx, cy, rx, ry, opts \\ []) do
     paint_shape(doc, Graphics.path(doc, {:ellipse, cx, cy, rx, ry}), opts)
   end
 
+  @doc group: "Drawing"
   @doc "Draw a circle centered at (cx, cy) with a positive radius in points. Accepts the same options as `rect/6`."
   @spec circle(t(), number(), number(), number(), keyword()) :: t()
   def circle(doc, cx, cy, radius, opts \\ []) do
     ellipse(doc, cx, cy, radius, radius, opts)
   end
 
+  @doc group: "Drawing"
   @doc "Draw a closed polygon through at least three {x, y} points in order. Accepts the same options as `rect/6`."
   @spec polygon(t(), [{number(), number()}], keyword()) :: t()
   def polygon(doc, vertices, opts \\ []) do
     paint_shape(doc, Layout.polygon_path(doc, vertices), opts)
   end
 
+  @doc group: "Drawing"
   @doc """
   Draw a vector path in points from the top left. Start with `{:move_to, x, y}`,
   then use `{:line_to, x, y}` or `{:curve_to, cx1, cy1, cx2, cy2, x, y}`.
@@ -478,6 +579,7 @@ defmodule Scribex do
     end)
   end
 
+  @doc group: "Drawing"
   @doc """
   Draw a vector Code 128 barcode at the top-left (x, y). Accepts ASCII data or
   a precomputed `Scribex.Code128` symbol. The width is the symbol's module
@@ -495,6 +597,7 @@ defmodule Scribex do
     Scribex.Code128.draw(doc, x, y, symbol, opts)
   end
 
+  @doc group: "Drawing"
   @doc """
   Draw a vector QR Code at the top-left (x, y), including a white margin of
   four modules on each side. Accepts a binary or a precomputed QRCode symbol.
@@ -513,6 +616,7 @@ defmodule Scribex do
     end
   end
 
+  @doc group: "Drawing"
   @doc "Place JPEG or PNG bytes at (x,y) with a given width in points. Preserves aspect ratio and PNG transparency, and reuses identical images across pages."
   @spec image(t(), number(), number(), binary(), number()) :: t()
   def image(doc, x, y, bytes, width) when is_number(x) and is_number(y) and is_binary(bytes) do
@@ -554,6 +658,7 @@ defmodule Scribex do
 
   defp image_info!(_), do: raise(ArgumentError, "expected JPEG or PNG image bytes")
 
+  @doc group: "Text and tables"
   @doc """
   Flow a table from the current cursor. Columns are `{label, width}` pairs,
   optionally extended to `{label, width, alignment}`. Widths are points,
@@ -573,7 +678,15 @@ defmodule Scribex do
   or none), `:border_color` and `:border_width`. Pass `:footer` for one total
   or `:footer_rows` for multiple totals at the end. Use `:footer_fill` and
   `:footer_font` to style them.
+
+      iex> doc = Scribex.new(size: :letter, margin: 36)
+      iex> rows = Stream.map(1..3, fn n -> ["Order", n] end)
+      iex> doc = Scribex.table(doc, [{"Item", :auto}, {"Units", {:flex, 1}, :right}], rows,
+      ...>   size: 10, leading: 12, padding: 4)
+      iex> Scribex.remaining_height(doc)
+      640
   """
+  @spec table(t(), [column(), ...], Enumerable.t(), keyword()) :: t()
   def table(doc, columns, rows, opts \\ []) when is_list(columns) do
     Scribex.Table.draw(
       doc,
@@ -600,6 +713,7 @@ defmodule Scribex do
     )
   end
 
+  @doc group: "Output"
   @doc "Build the complete PDF as iodata, suitable for IO.binwrite/2."
   @spec to_iodata(source()) :: iodata()
   def to_iodata(%__MODULE__{output: nil} = doc), do: Writer.document(doc)
@@ -614,19 +728,30 @@ defmodule Scribex do
     |> to_iodata()
   end
 
-  @doc "Return the complete PDF as a binary."
+  @doc group: "Output"
+  @doc """
+  Return the complete PDF as a binary. A plain string uses A4 pages in
+  11-point Courier, with 75 columns and 50 lines per page.
+  """
   @spec render(source()) :: binary()
   def render(source), do: source |> to_iodata() |> IO.iodata_to_binary()
 
-  @doc "Write the PDF. Raises File.Error on a filesystem error."
+  @doc group: "Output"
+  @doc "Write a buffered PDF to a path, replacing an existing file. Raises `File.Error` on a filesystem error."
   @spec write!(Path.t(), source()) :: :ok
   def write!(path, source), do: File.write!(path, to_iodata(source))
 
+  @doc group: "Output"
   @doc """
   Build a PDF directly to a file, flushing completed pages during layout.
   Accepts the same options as `new/1`. Build and return one document pipeline
   inside the callback, in the calling process. Once a page is flushed, continue
   from the returned document. The destination is replaced after successful completion.
+
+      Scribex.write_stream!("orders.pdf", [page_numbers: true], fn doc ->
+        rows = Stream.map(1..10_000, fn n -> [n, "Pending"] end)
+        Scribex.table(doc, [{"Order", 90}, {"Status", {:flex, 1}}], rows)
+      end)
   """
   @spec write_stream!(Path.t(), keyword(), (t() -> t())) :: :ok
   def write_stream!(path, opts \\ [], build) when is_function(build, 1),
