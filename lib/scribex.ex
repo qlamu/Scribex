@@ -15,7 +15,7 @@ defmodule Scribex do
   leave the cursor in place and may intentionally draw outside the page.
   """
 
-  alias Scribex.{Font, Graphics, JPEG, Layout, PNG, TrueType, Writer}
+  alias Scribex.{Font, Graphics, JPEG, Layout, Navigation, PNG, TrueType, Writer}
 
   defstruct width: 595.28,
             height: 841.89,
@@ -29,6 +29,10 @@ defmodule Scribex do
             output: nil,
             ops: [],
             links: [],
+            page_index: 1,
+            marks: [],
+            targets: MapSet.new(),
+            table_of_contents: false,
             fonts: %{},
             images: %{},
             opacities: %{},
@@ -41,17 +45,27 @@ defmodule Scribex do
 
   @opaque t :: %__MODULE__{}
   @type source :: t() | String.t()
+  @type link :: String.t() | {:dest, String.t()} | {:page, pos_integer()}
   @type span ::
           String.t()
           | {String.t(),
-             [font: atom(), color: String.t() | {byte(), byte(), byte()}, link: String.t()]}
+             [font: atom(), color: String.t() | {byte(), byte(), byte()}, link: link()]}
   @type path_command ::
           {:move_to, number(), number()}
           | {:line_to, number(), number()}
           | {:curve_to, number(), number(), number(), number(), number(), number()}
           | :close
   @style_keys [:font, :size, :leading, :color, :align]
-  @paragraph_keys [:width, :keep_together, :keep_with_next, :orphans, :widows | @style_keys]
+  @paragraph_keys [
+    :id,
+    :bookmark,
+    :level,
+    :width,
+    :keep_together,
+    :keep_with_next,
+    :orphans,
+    :widows | @style_keys
+  ]
 
   @doc """
   Start a document. Options include `:size` (`:a4`, `:letter`, `:a4_landscape`
@@ -64,6 +78,10 @@ defmodule Scribex do
   Each callback runs once per render, with access to registered fonts. Its drawing
   is clipped to the reserved region and repeated on every page, including empty
   pages. Built-in page numbers appear in the bottom margin below the footer.
+
+  Set `table_of_contents: true` to prepend linked contents pages based on the
+  bookmarks. Pass a keyword list to customize `:title`, `:font`, `:size`,
+  `:leading`, `:color` and `:indent`.
   """
   @spec new(keyword()) :: t()
   def new(opts \\ []) do
@@ -76,6 +94,7 @@ defmodule Scribex do
         compress: true,
         header: nil,
         footer: nil,
+        table_of_contents: false,
         page_numbers: false
       )
 
@@ -124,6 +143,7 @@ defmodule Scribex do
       top: my,
       header: header,
       footer: footer,
+      table_of_contents: Navigation.contents_options(opts[:table_of_contents]),
       cursor: my + header_height,
       title: opts[:title],
       author: opts[:author],
@@ -156,6 +176,21 @@ defmodule Scribex do
 
   @doc "Start another page with the document's page size and margins."
   def add_page(doc), do: Layout.new_page(doc)
+
+  @doc "Name the current flow position for internal links. IDs must be unique UTF-8 strings."
+  @spec destination(t(), String.t()) :: t()
+  def destination(doc, id), do: Navigation.place(doc, Navigation.entry(nil, id: id))
+
+  @doc """
+  Add a PDF bookmark at the current cursor. Set `:id` to also name the destination.
+  The first bookmark has level 1. Increase `:level` by one to start a child list.
+  Use the `:bookmark` option on a paragraph or table heading for automatic placement.
+  """
+  @spec bookmark(t(), String.t(), keyword()) :: t()
+  def bookmark(doc, title, opts \\ []) do
+    opts = Keyword.validate!(opts, [:id, :level])
+    Navigation.place(doc, Navigation.entry(title, Keyword.put(opts, :bookmark, true)))
+  end
 
   @doc "Usable page width in points, excluding margins."
   @spec content_width(t()) :: number()
@@ -203,7 +238,8 @@ defmodule Scribex do
 
   @doc """
   Flow a string or a list of inline spans as one paragraph. Spans are strings or
-  `{text, options}` pairs with optional `:font`, `:color`, and an absolute URI under `:link`. Each span
+  `{text, options}` pairs with optional `:font`, `:color` and `:link`. A link can
+  be an absolute URI, `"#section"`, `{:dest, "section"}` or `{:page, 2}`. Each span
   inherits the paragraph style. An entire grapheme uses the style of its start.
 
   Set `:size`, `:leading`, `:width` and `:align` on the paragraph. Alignment
@@ -212,6 +248,9 @@ defmodule Scribex do
   before and after a break (default 1). Use `keep_together: true` to keep
   the paragraph on one page, or `:keep_with_next` to leave a specified
   number of points after the final line, for example below a heading.
+  Set `:id` to name the first line's position after pagination. Use
+  `bookmark: true` for the text as a bookmark title or supply a title string
+  and an optional `:level` for nested bookmarks.
   """
   @spec paragraph(t(), String.t() | [span()], keyword()) :: t()
   def paragraph(doc, text, opts \\ []) when is_binary(text) or is_list(text) do
@@ -457,7 +496,8 @@ defmodule Scribex do
   contain the same styled spans as a paragraph.
   Use `:heading` (text, spans, or `{text, paragraph_style_options}`) to keep a
   section title on the page with the header and first row. If the first row is
-  too tall, its first fragment stays with the heading. Rows may be a stream.
+  too tall, its first fragment stays with the heading. The heading options
+  also accept `:id`, `:bookmark` and `:level`. Rows may be a stream.
 
   Wrap a cell as `{value, options}` for `:background`, `:padding`, `:align`,
   `:valign` (top, middle, bottom), `:colspan` or `:rowspan`. Omit covered cells.

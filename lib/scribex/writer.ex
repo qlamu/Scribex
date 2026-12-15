@@ -1,15 +1,16 @@
 defmodule Scribex.Writer do
   @moduledoc false
-  alias Scribex.{Font, Layout}
+  alias Scribex.{Font, Layout, Navigation}
 
   @header <<"%PDF-1.4\n%", 226, 227, 207, 211, "\n">>
 
   def document(doc) do
-    {pages, used} = pages(doc)
+    {doc, contents, navigation} = Navigation.prepare(doc)
+    {pages, used} = pages(doc, contents)
 
     {resources, objects} = resources(doc, used, {4, []})
 
-    {kids, {_next, reversed}} =
+    {kids, objects} =
       pages
       |> Enum.map_reduce(objects, fn {commands, links}, objects ->
         {stream_id, objects} = add(objects, stream(commands, doc.compress))
@@ -17,10 +18,10 @@ defmodule Scribex.Writer do
         {annots, objects} = annotations(links, objects)
         {page_id, objects} = add(objects, page_object(ref(stream_id), annots))
 
-        {[ref(page_id), " "], objects}
+        {page_id, objects}
       end)
 
-    roots = roots(doc, kids, resources)
+    {roots, {_next, reversed}} = roots(doc, kids, resources, navigation, objects)
     [@header, serialize_tail(roots, Enum.reverse(reversed), [], byte_size(@header))]
   end
 
@@ -159,13 +160,13 @@ defmodule Scribex.Writer do
 
   defp annotations(links, objects) do
     {refs, objects} =
-      Enum.map_reduce(Enum.reverse(links), objects, fn {uri, rect}, acc ->
+      Enum.map_reduce(Enum.reverse(links), objects, fn {target, rect}, acc ->
         annotation = [
           "<< /Type /Annot /Subtype /Link /Rect [",
           Enum.map_join(rect, " ", &Layout.number/1),
-          "] /Border [0 0 0] /A << /S /URI /URI <",
-          Base.encode16(uri),
-          "> >> >>"
+          "] /Border [0 0 0] ",
+          link_action(target),
+          " >>"
         ]
 
         {id, acc} = add(acc, annotation)
@@ -175,12 +176,17 @@ defmodule Scribex.Writer do
     {[" /Annots [", refs, "]"], objects}
   end
 
-  defp roots(doc, kids, resources) do
+  defp link_action(uri) when is_binary(uri),
+    do: ["/A << /S /URI /URI <", Base.encode16(uri), "> >>"]
+
+  defp link_action(target), do: ["/Dest <", utf16_hex(Navigation.name(target), true), ">"]
+
+  defp roots(doc, kids, resources, navigation, objects) do
     tree = [
       "<< /Type /Pages /Count ",
       int(length(kids)),
       " /Kids [",
-      kids,
+      Enum.map(kids, &[ref(&1), " "]),
       "] /MediaBox [0 0 ",
       Layout.number(doc.width),
       " ",
@@ -195,15 +201,105 @@ defmodule Scribex.Writer do
         ["/", Atom.to_string(key), " <", utf16_hex(value, true), "> "]
       end)
 
-    [
-      "<< /Type /Catalog /Pages 2 0 R >>",
+    pages = List.to_tuple(kids)
+    names = destination_names(navigation.names, pages, doc.left)
+    {outlines, objects} = outlines(navigation.bookmarks, pages, doc.left, objects)
+
+    roots = [
+      ["<< /Type /Catalog /Pages 2 0 R", names, outlines, " >>"],
       tree,
       ["<< ", metadata, " >>"]
     ]
+
+    {roots, objects}
   end
 
-  defp pages(doc) do
-    pages = Enum.reverse([{doc.ops, doc.links} | doc.finished])
+  defp destination_names(names, _, _) when map_size(names) == 0, do: []
+
+  defp destination_names(names, pages, left) do
+    entries =
+      names
+      |> Enum.map(fn {name, {page, top}} ->
+        {utf16_hex(name, true), destination(pages, page, left, top)}
+      end)
+      |> Enum.sort_by(&elem(&1, 0))
+      |> Enum.map(fn {hex, dest} -> ["<", hex, "> ", dest, " "] end)
+
+    [" /Names << /Dests << /Names [", entries, "] >> >>"]
+  end
+
+  defp destination(pages, page, left, top) do
+    [
+      "[",
+      ref(elem(pages, page - 1)),
+      " /XYZ ",
+      Layout.number(left),
+      " ",
+      Layout.number(top),
+      " null]"
+    ]
+  end
+
+  defp outlines([], _, _, objects), do: {[], objects}
+
+  defp outlines(bookmarks, pages, left, {root, _} = objects) do
+    # Assign IDs in reading order. Folding backwards makes all children
+    # available when we encounter their parent.
+    nodes =
+      bookmarks
+      |> Enum.with_index(root + 1)
+      |> Enum.reverse()
+      |> Enum.reduce([], fn {mark, id}, nodes ->
+        {children, siblings} = Enum.split_while(nodes, &(&1.level > mark.level))
+        count = Enum.reduce(children, 0, &(&1.count + 1 + &2))
+
+        node = %{
+          id: id,
+          level: mark.level,
+          title: mark.title,
+          children: children,
+          count: count,
+          dest: destination(pages, mark.page, left, mark.top)
+        }
+
+        [node | siblings]
+      end)
+
+    {^root, objects} =
+      add(objects, ["<< /Type /Outlines", children_refs(nodes, length(bookmarks)), " >>"])
+
+    {[" /Outlines ", ref(root)], outline_items(nodes, root, nil, objects)}
+  end
+
+  defp children_refs([], _), do: []
+
+  defp children_refs(nodes, count) do
+    [" /First ", ref(hd(nodes).id), " /Last ", ref(List.last(nodes).id), " /Count ", int(count)]
+  end
+
+  defp outline_items([], _, _, objects), do: objects
+
+  defp outline_items([node | rest], parent, previous, objects) do
+    item = [
+      "<< /Title <",
+      utf16_hex(node.title, true),
+      "> /Parent ",
+      ref(parent),
+      if(previous, do: [" /Prev ", ref(previous)], else: []),
+      if(rest == [], do: [], else: [" /Next ", ref(hd(rest).id)]),
+      children_refs(node.children, node.count),
+      " /Dest ",
+      node.dest,
+      " >>"
+    ]
+
+    {id, objects} = add(objects, item)
+    objects = outline_items(node.children, id, nil, objects)
+    outline_items(rest, parent, id, objects)
+  end
+
+  defp pages(doc, contents) do
+    pages = contents ++ Enum.reverse([{doc.ops, doc.links} | doc.finished])
 
     if doc.page_numbers do
       total = length(pages)
@@ -246,7 +342,8 @@ defmodule Scribex.Writer do
 
         case build.(%{doc | output: output}) do
           %Scribex{output: %{io: ^io}} = built ->
-            finish_stream(flush_page(built))
+            {built, contents, navigation} = Navigation.prepare(built)
+            finish_stream(flush_page(built), contents, navigation)
 
           _ ->
             raise ArgumentError, "stream builder must return the supplied document pipeline"
@@ -280,6 +377,7 @@ defmodule Scribex.Writer do
     %{
       doc
       | output: %{out | next: next, offset: offset},
+        page_index: doc.page_index + 1,
         finished: [page | doc.finished],
         ops: [],
         links: [],
@@ -287,15 +385,23 @@ defmodule Scribex.Writer do
     }
   end
 
-  defp finish_stream(%{output: out} = doc) do
-    pages = Enum.reverse(doc.finished)
+  defp finish_stream(%{output: out} = doc, contents, navigation) do
+    # Contents pages can be serialized after the body, but precede it in /Kids.
+    {front, objects} =
+      Enum.map_reduce(contents, {out.next, []}, fn {ops, links}, objects ->
+        {id, objects} = add(objects, stream(page_commands(doc, ops), doc.compress))
+        {annots, objects} = annotations(links, objects)
+        {{id, annots, []}, objects}
+      end)
+
+    pages = front ++ Enum.reverse(doc.finished)
     total = length(pages)
 
     {kids, {objects, used}} =
       pages
       |> Enum.with_index(1)
-      |> Enum.map_reduce({{out.next, []}, doc.used}, fn {{content_id, annots, _}, index},
-                                                        {objects, used} ->
+      |> Enum.map_reduce({objects, doc.used}, fn {{content_id, annots, _}, index},
+                                                 {objects, used} ->
         content = ref(content_id)
 
         {contents, objects, used} =
@@ -308,11 +414,11 @@ defmodule Scribex.Writer do
           end
 
         {id, objects} = add(objects, page_object(contents, annots))
-        {[ref(id), " "], {objects, used}}
+        {id, {objects, used}}
       end)
 
-    {resources, {_next, reversed}} = resources(doc, used, objects)
-    roots = roots(doc, kids, resources)
+    {resources, objects} = resources(doc, used, objects)
+    {roots, {_next, reversed}} = roots(doc, kids, resources, navigation, objects)
     offsets = Enum.flat_map(pages, &elem(&1, 2))
     tail = serialize_tail(roots, Enum.reverse(reversed), offsets, out.offset)
     write_bytes!(out.io, tail, out.path)

@@ -47,7 +47,7 @@ doc =
       {"Colis", 94, :right}
     ],
     rows,
-    heading: {"36 expéditions", size: 11, leading: 24},
+    heading: {"36 expéditions", id: "expeditions", bookmark: true, size: 11, leading: 24},
     striped: {"#FFFFFF", "#F2F7F6"},
     footer: [{"Total des colis", colspan: 3}, Enum.sum(Enum.map(rows, &List.last/1))],
     footer_fill: "#DAEDE9",
@@ -55,6 +55,10 @@ doc =
     size: 10.5,
     leading: 15,
     padding: 6
+  )
+  |> PDF.space(10)
+  |> PDF.paragraph([{"Retour au début du registre", link: "#expeditions", color: "#15574F"}],
+    size: 10
   )
 
 PDF.write!(path, doc)

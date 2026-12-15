@@ -1,6 +1,6 @@
 defmodule Scribex.Layout do
   @moduledoc false
-  alias Scribex.{Font, InlineText}
+  alias Scribex.{Font, InlineText, Navigation}
 
   def number(n) when is_integer(n), do: Integer.to_string(n)
   def number(n) when is_float(n), do: :erlang.float_to_binary(n, [:compact, decimals: 5])
@@ -31,6 +31,7 @@ defmodule Scribex.Layout do
     do: %{
       doc
       | finished: [{doc.ops, doc.links} | doc.finished],
+        page_index: doc.page_index + 1,
         ops: [],
         links: [],
         cursor: body_top(doc)
@@ -156,7 +157,18 @@ defmodule Scribex.Layout do
   def keep_together(doc, build) do
     token = make_ref()
     top = body_top(doc)
-    blank = %{doc | group: token, output: nil, finished: [], ops: [], links: [], cursor: top}
+
+    blank = %{
+      doc
+      | group: token,
+        output: nil,
+        finished: [],
+        ops: [],
+        links: [],
+        marks: [],
+        cursor: top
+    }
+
     group = build.(blank)
 
     unless is_struct(group, Scribex) and group.group == token,
@@ -167,8 +179,13 @@ defmodule Scribex.Layout do
     shift = top - page.cursor
 
     links =
-      Enum.map(group.links, fn {uri, [x, y, right, bottom]} ->
-        {uri, [x, y + shift, right, bottom + shift]}
+      Enum.map(group.links, fn {target, [x, y, right, bottom]} ->
+        {target, [x, y + shift, right, bottom + shift]}
+      end)
+
+    marks =
+      Enum.map(group.marks, fn mark ->
+        %{mark | page: page.page_index, top: mark.top + shift}
       end)
 
     page = %{
@@ -178,6 +195,8 @@ defmodule Scribex.Layout do
         images: group.images,
         opacities: group.opacities,
         shadings: group.shadings,
+        marks: marks ++ page.marks,
+        targets: group.targets,
         links: links ++ page.links,
         cursor: page.cursor + height
     }
@@ -212,7 +231,24 @@ defmodule Scribex.Layout do
     unless is_boolean(Keyword.get(opts, :keep_together, false)),
       do: raise(ArgumentError, "keep_together must be boolean")
 
-    {paragraph_lines(text, box, style, doc), style, box}
+    lines = paragraph_lines(text, box, style, doc)
+
+    # Carry the destination through wrapping and page-break decisions.
+    lines =
+      case Navigation.entry(text, opts) do
+        nil ->
+          lines
+
+        entry ->
+          lines
+          |> Stream.with_index()
+          |> Stream.map(fn
+            {line, 0} -> {:marked, entry, line}
+            {line, _} -> line
+          end)
+      end
+
+    {lines, style, box}
   end
 
   def paragraph(doc, text, opts) do
@@ -282,6 +318,10 @@ defmodule Scribex.Layout do
   defp draw_lines(doc, lines, style, box),
     do: Enum.reduce(lines, doc, &draw_flow_line(&2, &1, style, box))
 
+  def draw_flow_line(page, {:marked, entry, line}, style, box) do
+    draw_flow_line(Navigation.place(page, entry), line, style, box)
+  end
+
   def draw_flow_line(page, line, style, box) do
     page = draw_text_line(page, line, style, page.left, page.cursor + style.size, box)
     %{page | cursor: page.cursor + style.leading}
@@ -309,7 +349,7 @@ defmodule Scribex.Layout do
       Enum.reduce(opts, base, fn
         {:font, key}, s -> %{s | key: key, font: Font.lookup!(doc, key)}
         {:color, value}, s -> %{s | color: color(value)}
-        {:link, uri}, s -> %{s | link: InlineText.uri!(uri)}
+        {:link, target}, s -> %{s | link: Navigation.target!(target)}
       end)
     end)
     |> Stream.flat_map(fn {glyphs, ending} ->
@@ -340,8 +380,7 @@ defmodule Scribex.Layout do
         page =
           if run_style.link && right > x do
             top = page.height - baseline + style.size
-            link = {run_style.link, [x, top - style.leading, right, top]}
-            %{page | links: [link | page.links]}
+            Navigation.link(page, run_style.link, [x, top - style.leading, right, top])
           else
             page
           end
@@ -373,7 +412,8 @@ defmodule Scribex.Layout do
     drawn = draw.(%{page | group: token}, page.left, y)
 
     unless is_struct(drawn, Scribex) and drawn.group == token and drawn.cursor == page.cursor and
-             drawn.finished === page.finished and drawn.output === page.output,
+             drawn.finished === page.finished and drawn.output === page.output and
+             drawn.marks === page.marks,
            do: raise(ArgumentError, "#{name} must return the page with only positioned drawing")
 
     %{drawn | group: page.group}

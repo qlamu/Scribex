@@ -63,7 +63,7 @@ doc =
 
 ### Inline paragraph styles
 
-Pass a list of strings and `{text, options}` spans to mix fonts and colors within a paragraph or table cell. Each span inherits the surrounding style and can override `:font`, `:color`, or both. Registered TrueType fonts work here too. Add `link: "https://…"` to make the visible text clickable. Each wrapped portion gets a link on its own page, aligned with the text. Supply an absolute URI and percent-encode spaces or non-ASCII characters in the target.
+Pass a list of strings and `{text, options}` spans to mix fonts and colors within a paragraph or table cell. Each span inherits the surrounding style and can override `:font`, `:color`, or both. Registered TrueType fonts work here too. Add `link: "https://…"` to make the visible text clickable. Each wrapped portion gets a link on its own page, aligned with the text. For external links, supply an absolute URI and percent-encode spaces or non-ASCII characters in the target.
 
 ```elixir
 PDF.paragraph(doc, [
@@ -74,6 +74,31 @@ PDF.paragraph(doc, [
 ```
 
 Words wrap across span boundaries using each font’s metrics. Size, leading, and alignment apply to the whole paragraph. Newlines and form feeds work as they do in a plain string.
+
+### Internal links, bookmarks and contents
+
+Give a paragraph or table heading an `:id` and link to it from any span with `link: "#shipments"` or `link: {:dest, "shipments"}`. The destination follows the first line through automatic page breaks. For a table, this includes the space needed by the column labels and first row.
+
+```elixir
+doc =
+  PDF.new(page_numbers: true, table_of_contents: [title: "Dispatch report"])
+  |> PDF.paragraph("Summary", id: "summary", bookmark: true, size: 20)
+  |> PDF.paragraph(["See ", {"outstanding shipments", link: "#shipments", color: "#15574F"}])
+  |> PDF.add_page()
+  |> PDF.table(
+    [{"Reference", 160}, {"Units", 90, :right}],
+    [["EXP-02401", 14], ["EXP-02402", 8]],
+    heading: {"Outstanding shipments", id: "shipments", bookmark: true, level: 2}
+  )
+  |> PDF.paragraph([{"Back to summary", link: "#summary"}])
+
+PDF.write!("report.pdf", doc)
+```
+
+- `bookmark: true` uses the paragraph or heading text in the PDF reader’s outline. Pass a string for a shorter title. Start at level 1, increase by one for children, and return to a previous level for a sibling.
+- `PDF.destination(doc, "summary")` and `PDF.bookmark(doc, "Summary", id: "summary")` mark the current cursor directly. IDs are unique, nonempty UTF-8 strings. The `scribex:` prefix is reserved.
+- `link: {:page, 1}` targets the first page of the final document, counting any contents pages. Named links can point forward or backward. Both writers check for duplicate IDs, missing targets and skipped bookmark levels during finalization.
+- `table_of_contents: true` prepends linked entries with final page numbers when bookmarks exist. A keyword list accepts `:title`, `:font`, `:size`, `:leading`, `:color` and `:indent` in points. Choose a font that covers the printed titles and page numbers. Bookmark metadata supports Unicode independently of the page font.
 
 ### Keeping a section heading with its table
 
@@ -204,7 +229,7 @@ The header starts at the top margin and the footer ends at the bottom margin. Pa
 
 ## Large reports
 
-`write_stream!/3` writes completed pages to a temporary file beside the destination, then renames it into place after the callback succeeds. Use a single document pipeline within the callback. Memory use includes the current page, shared resources, page references, and the largest group of connected rows. Automatic widths buffer batches of up to 50 groups. Table totals require one group of lookahead. Rows are enumerated once. Page totals are added during finalization.
+`write_stream!/3` writes completed pages to a temporary file beside the destination, then renames it into place after the callback succeeds. Use a single document pipeline within the callback. Memory use includes the current page, shared resources, page references, navigation entries, and the largest group of connected rows. Automatic widths buffer batches of up to 50 groups. Table totals require one group of lookahead. Rows are enumerated once. Finalization adds page totals and builds any requested contents pages in memory.
 
 ```elixir
 rows = Stream.map(1..10_000, fn n -> ["EXP-#{n}", n] end)

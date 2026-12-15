@@ -1,6 +1,6 @@
 defmodule Scribex.Table do
   @moduledoc false
-  alias Scribex.Layout
+  alias Scribex.{Layout, Navigation}
   alias Scribex.Table.Grid
 
   @epsilon 1.0e-8
@@ -115,14 +115,22 @@ defmodule Scribex.Table do
     })
   end
 
-  defp heading(_, nil, _), do: %{height: 0, lines: []}
+  defp heading(_, nil, _), do: %{height: 0, lines: [], entry: nil}
 
   defp heading(doc, {text, opts}, width)
        when (is_binary(text) or is_list(text)) and is_list(opts) do
-    opts = Keyword.validate!(opts, [:font, :size, :color, :leading, :align])
+    opts =
+      Keyword.validate!(opts, [:font, :size, :color, :leading, :align, :id, :bookmark, :level])
+
     style = Layout.style(doc, Keyword.merge([font: :helvetica_bold], opts))
     lines = Layout.fixed_lines(text, width, style, doc)
-    %{height: length(lines) * style.leading, lines: lines, style: style}
+
+    %{
+      height: length(lines) * style.leading,
+      lines: lines,
+      style: style,
+      entry: Navigation.entry(text, opts)
+    }
   end
 
   defp heading(doc, text, width) when is_binary(text) or is_list(text),
@@ -196,7 +204,7 @@ defmodule Scribex.Table do
     if needed > Layout.capacity(doc) + @epsilon,
       do: raise(ArgumentError, "table heading and header must fit on one page")
 
-    page = Layout.ensure_room(doc, needed)
+    page = doc |> Layout.ensure_room(needed) |> Navigation.place(table.heading.entry)
 
     page =
       Enum.reduce(table.heading.lines, page, fn line, page ->
