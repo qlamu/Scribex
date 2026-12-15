@@ -29,6 +29,9 @@ defmodule Scribex.TrueType do
 
     %{
       data: data,
+      tables: tables,
+      subset: (u16(os2, 8) &&& 0x0100) == 0,
+      kerning: kerning(tables["kern"]),
       name: postscript_name(tables["name"]),
       cmap: cmap(tables["cmap"]),
       units: units,
@@ -97,15 +100,48 @@ defmodule Scribex.TrueType do
   def glyph(font, cp) do
     id = lookup(font.cmap, cp)
 
-    if id == 0 or id >= font.glyph_count,
-      do:
-        raise(
-          ArgumentError,
-          "font cannot represent U+#{cp |> Integer.to_string(16) |> String.pad_leading(4, "0")}"
-        )
+    if id > 0 and id < font.glyph_count do
+      advance = u16(font.metrics, min(id, font.metrics_count - 1) * 4)
+      {id, round(advance * 1000 / font.units)}
+    end
+  end
 
-    advance = u16(font.metrics, min(id, font.metrics_count - 1) * 4)
-    {cp, id, round(advance * 1000 / font.units)}
+  # Horizontal format 0 pairs, kept in their sorted binary representation.
+  defp kerning(<<0::16, count::16, tables::binary>>), do: kern_tables(tables, count)
+  defp kerning(_), do: []
+
+  defp kern_tables(<<_::16, length::16, coverage::16, data::binary>>, n)
+       when n > 0 and length >= 6 and length <= byte_size(data) + 6 do
+    <<table::binary-size(length - 6), rest::binary>> = data
+    tail = kern_tables(rest, n - 1)
+
+    case table do
+      <<count::16, _::48, pairs::binary>>
+      when coverage in [1, 9] and byte_size(pairs) >= count * 6 ->
+        [{count, pairs, coverage == 9} | tail]
+
+      _ ->
+        tail
+    end
+  end
+
+  defp kern_tables(_, _), do: []
+
+  def kern(font, left, right) do
+    key = left <<< 16 ||| right
+
+    value =
+      Enum.reduce(font.kerning, 0, fn {count, pairs, override}, acc ->
+        pos = lower_bound(0, count, fn i -> u32(pairs, i * 6) >= key end)
+
+        if pos < count and u32(pairs, pos * 6) == key do
+          i16(pairs, pos * 6 + 4) + if(override, do: 0, else: acc)
+        else
+          acc
+        end
+      end)
+
+    round(value * 1000 / font.units)
   end
 
   defp lookup({12, count, sub}, cp) do

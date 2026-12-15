@@ -42,24 +42,33 @@ defmodule Scribex.Font do
     |> String.split("\n")
   end
 
-  def glyphs(text, font) do
-    for cp <- String.to_charlist(text) do
-      cond do
-        cp < 32 or cp in 127..159 ->
-          missing!(cp)
-
-        is_map(font) ->
-          TrueType.glyph(font, cp)
-
-        true ->
-          byte =
-            if cp in 32..126 or cp in 160..255,
-              do: cp,
-              else: Map.get_lazy(@win_ansi, cp, fn -> missing!(cp) end)
-
-          {cp, byte, Metrics.width(font, byte)}
-      end
+  # Keep the natural width for the PDF font dictionary separately from the
+  # line advance, which can include script scaling, spacing and justification.
+  def glyphs(text, style) do
+    for <<cp::utf8 <- text>> do
+      if cp < 32 or cp in 127..159, do: missing!(cp)
+      resolve(cp, style, style.fallback)
     end
+  end
+
+  defp resolve(cp, style, fallback) do
+    case glyph(style.font, cp) do
+      {id, width} ->
+        {cp, {style, id, width}, width * style.scale}
+
+      nil ->
+        case fallback do
+          [{key, font} | rest] -> resolve(cp, %{style | key: key, font: font}, rest)
+          [] -> missing!(cp)
+        end
+    end
+  end
+
+  defp glyph(font, cp) when is_map(font), do: TrueType.glyph(font, cp)
+
+  defp glyph(font, cp) do
+    byte = if cp in 32..126 or cp in 160..255, do: cp, else: Map.get(@win_ansi, cp)
+    if byte, do: {byte, Metrics.width(font, byte)}
   end
 
   def missing!(cp) do
@@ -70,7 +79,7 @@ defmodule Scribex.Font do
   # Assign a CID per Unicode scalar, even when two scalars share a glyph.
   def encode(glyphs, font, state) when is_map(font) do
     {codes, state} =
-      Enum.map_reduce(glyphs, state, fn {cp, gid, width}, used ->
+      Enum.map_reduce(glyphs, state, fn {cp, {_, gid, width}, _}, used ->
         case used do
           %{^cp => {cid, _, _}} ->
             {<<cid::16>>, used}
@@ -85,5 +94,6 @@ defmodule Scribex.Font do
     {IO.iodata_to_binary(codes), state}
   end
 
-  def encode(glyphs, _, state), do: {for({_, byte, _} <- glyphs, into: <<>>, do: <<byte>>), state}
+  def encode(glyphs, _, state),
+    do: {for({_, {_, byte, _}, _} <- glyphs, into: <<>>, do: <<byte>>), state}
 end

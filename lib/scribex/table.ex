@@ -120,7 +120,16 @@ defmodule Scribex.Table do
   defp heading(doc, {text, opts}, width)
        when (is_binary(text) or is_list(text)) and is_list(opts) do
     opts =
-      Keyword.validate!(opts, [:font, :size, :color, :leading, :align, :id, :bookmark, :level])
+      Keyword.validate!(opts, [
+        :font,
+        :size,
+        :color,
+        :leading,
+        :align,
+        :id,
+        :bookmark,
+        :level | Scribex.Typography.keys()
+      ])
 
     style = Layout.style(doc, Keyword.merge([font: :helvetica_bold], opts))
     lines = Layout.fixed_lines(text, width, style, doc)

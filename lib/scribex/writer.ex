@@ -351,8 +351,16 @@ defmodule Scribex.Writer do
 
   defp number_page(doc, index, total) do
     style = Layout.style(doc, font: :helvetica, size: 9, align: :right, color: "#526473")
-    glyphs = Font.glyphs("#{index} / #{total}", style.font)
-    Layout.draw(doc, glyphs, style, doc.width - doc.left, doc.height - doc.top / 2 + 3, 0)
+    glyphs = Layout.single_line("#{index} / #{total}", style)
+
+    Layout.draw_text_line(
+      doc,
+      glyphs,
+      style,
+      doc.width - doc.left,
+      doc.height - doc.top / 2 + 3,
+      0
+    )
   end
 
   # Page streams and annotations use IDs from 4. The catalog, page tree,
@@ -467,6 +475,7 @@ defmodule Scribex.Writer do
 
   defp font(font, used, compress, objects) do
     entries = Enum.sort_by(used, fn {_, {cid, _, _}} -> cid end)
+    {font, entries} = Scribex.TrueType.Subset.embed(font, entries)
 
     {file, objects} =
       add(objects, stream(font.data, compress, [" /Length1 ", int(byte_size(font.data))]))

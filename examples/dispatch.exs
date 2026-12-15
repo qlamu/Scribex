@@ -26,19 +26,28 @@ doc =
     header:
       {44,
        fn page, x, y ->
-         PDF.text(page, x, y + 32, "Registre des expéditions", font: :times, size: 32)
+         PDF.text(page, x, y + 32, "Registre des expéditions",
+           font: :times,
+           size: 32,
+           kerning: true
+         )
        end},
     footer:
       {20,
        fn page, x, y ->
          PDF.text(page, x, y + 12, "ATELIER DU CANAL",
            font: :helvetica_bold,
+           character_spacing: 0.8,
            size: 10,
            color: "#177064"
          )
        end}
   )
-  |> PDF.paragraph("Du 1 au 12 décembre 2026", size: 12, color: "#435A64", leading: 26)
+  |> PDF.paragraph(["Du 1", {"er", script: :superscript}, " au 12 décembre 2026"],
+    size: 12,
+    color: "#435A64",
+    leading: 26
+  )
   |> PDF.table(
     [
       {"Bordereau", {:flex, 1}},
@@ -57,7 +66,8 @@ doc =
     padding: 6
   )
   |> PDF.space(10)
-  |> PDF.paragraph([{"Retour au début du registre", link: "#expeditions", color: "#15574F"}],
+  |> PDF.paragraph(
+    [{"Retour au début du registre", link: "#expeditions", color: "#15574F", underline: true}],
     size: 10
   )
 

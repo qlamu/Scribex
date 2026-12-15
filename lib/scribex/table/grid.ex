@@ -23,7 +23,7 @@ defmodule Scribex.Table.Grid do
     %{label: label, width: width, align: alignment!(align)}
   end
 
-  defp alignment!(align) when align in [:left, :center, :right], do: align
+  defp alignment!(align) when align in [:left, :center, :right, :justify], do: align
   defp alignment!(_), do: raise(ArgumentError, "invalid cell alignment")
 
   # Only rows joined by a vertical span need to be laid out together.
@@ -143,9 +143,10 @@ defmodule Scribex.Table.Grid do
             not is_number(elem(table.columns, cell.column).width),
             reduce: %{} do
           acc ->
-            lines = Layout.fixed_lines(cell.text, available, cell.style, doc)
+            lines = Layout.fixed_lines(cell.text, available, %{cell.style | align: :left}, doc)
             {minimum, preferred} = Map.get(acc, cell.column, {0, 0})
-            widest = Enum.max(for(line <- lines, {_, _, width} <- line, do: width), fn -> 0 end)
+            widths = for line <- lines, {_, {style, _, width}, _} <- line, do: width * style.scale
+            widest = Enum.max(widths, fn -> 0 end)
             minimum = max(minimum, max(1, widest * cell.style.size / 1000) + 2 * cell.padding)
             natural = Enum.max(Enum.map(lines, &Layout.advance(&1, cell.style.size)))
 

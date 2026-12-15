@@ -7,7 +7,15 @@ defmodule Scribex.Navigation do
 
   def contents_options(opts) when is_list(opts) do
     opts =
-      Keyword.validate!(opts, [:font, :size, :leading, :color, title: "Contents", indent: 14])
+      Keyword.validate!(opts, [
+        :font,
+        :fallback,
+        :size,
+        :leading,
+        :color,
+        title: "Contents",
+        indent: 14
+      ])
 
     title!(opts[:title])
 
@@ -168,6 +176,7 @@ defmodule Scribex.Navigation do
 
     title = [
       font: Keyword.get(opts, :font, :helvetica_bold),
+      fallback: Keyword.get(opts, :fallback, []),
       size: style.size * 1.4,
       leading: style.leading * 1.6,
       color: Keyword.get(opts, :color, "#18232C")
@@ -238,12 +247,12 @@ defmodule Scribex.Navigation do
     right = page.width - page.left
     top = page.height - page.cursor
     baseline = page.cursor + style.size
-    page = Layout.draw(page, line, style, x, baseline, 0)
+    page = Layout.draw_text_line(page, line, style, x, baseline, 0)
 
     page =
       if number do
-        glyphs = Layout.single_line(Integer.to_string(number), style.font)
-        Layout.draw(page, glyphs, %{style | align: :right}, right, baseline, 0)
+        glyphs = Layout.single_line(Integer.to_string(number), style)
+        Layout.draw_text_line(page, glyphs, %{style | align: :right}, right, baseline, 0)
       else
         page
       end

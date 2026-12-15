@@ -43,7 +43,7 @@ defmodule Scribex.InlineText do
 
   defp span!({text, opts}) when is_binary(text) and is_list(opts) do
     unless Keyword.keyword?(opts), do: raise(ArgumentError, "span styles must be a keyword list")
-    {text, Keyword.validate!(opts, [:font, :color, :link])}
+    {text, Keyword.validate!(opts, [:font, :color, :link | Scribex.Typography.keys()])}
   end
 
   defp span!(_), do: raise(ArgumentError, "expected a string or {text, style_options} span")
@@ -69,13 +69,6 @@ defmodule Scribex.InlineText do
   defp collect({grapheme, style}, reversed) do
     text = if grapheme == "\t", do: "    ", else: String.normalize(grapheme, :nfc)
 
-    # Keep the code point and advance in the same positions as a plain glyph
-    # so both inputs use the same word wrapping and alignment.
-    reversed =
-      Enum.reduce(Font.glyphs(text, style.font), reversed, fn {cp, id, width}, acc ->
-        [{cp, {style, id}, width} | acc]
-      end)
-
-    {:cont, reversed}
+    {:cont, Enum.reverse(Font.glyphs(text, style), reversed)}
   end
 end

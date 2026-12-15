@@ -29,7 +29,7 @@ The original `PDF.render(text)` and `PDF.write!(path, text)` APIs produce A4 tex
 ## Layout and graphics
 
 - `paragraph/3` flows text from the current cursor. Widths come from the selected font’s advance metrics. Options include `:width`, `:size`, `:leading`, `:font`, `:color` and `:align`. Long identifiers split at glyph boundaries. Layout raises if even a single glyph cannot fit.
-- `table/4` accepts a list of columns and an enumerable of rows. A column is `{label, width}` or `{label, width, :right | :center | :left}`. Widths include padding. Headers repeat and cells wrap. A row stays together when it fits on a fresh page. An oversized row continues across as many pages as it needs. Missing and extra cells raise with the row number.
+- `table/4` accepts a list of columns and an enumerable of rows. A column is `{label, width}` or `{label, width, :right | :center | :left | :justify}`. Widths include padding. Headers repeat and cells wrap. A row stays together when it fits on a fresh page. An oversized row continues across as many pages as it needs. Missing and extra cells raise with the row number.
 - Positioned drawing uses points measured from the top left. `text/5` uses a baseline, `rect/6` and `image/5` use the top-left corner, and `circle/5` uses a center and radius. `polygon/3` joins three or more vertices in order and closes the last edge. Use `measure/3` to obtain the advance used for text placement.
 - Circles, polygons, and rectangles accept `:fill`, `:stroke`, and `:line_width`. A fill by itself paints only the interior. Add `dash: {on, off}` to any outline or to `line/6` for repeating dashes measured in points. Colors accept hex strings or `{red, green, blue}` tuples with integer channels from 0 to 255.
 - `image(doc, x, y, image_bytes, width)` accepts JPEG or PNG bytes and preserves the aspect ratio. Supply pixels in display orientation. For example, `PDF.image(doc, 48, 48, File.read!("logo.png"), 96)` places a 96-point-wide logo. Reusing identical bytes across pages or in a repeating header shares one image and its transparency mask.
@@ -103,6 +103,29 @@ PDF.paragraph(doc, [
 
 Words wrap across span boundaries using each font’s metrics. Size, leading, and alignment apply to the whole paragraph. Newlines and form feeds work as they do in a plain string.
 
+### Typography
+
+```elixir
+doc =
+  PDF.new()
+  |> PDF.paragraph("WATER USAGE", size: 10, character_spacing: 1.2)
+  |> PDF.paragraph(
+    [
+      "The updated estimate for H", {"2", script: :subscript}, "O consumption is ",
+      {"18", strikethrough: true}, " ", {"15", underline: true},
+      " m", {"3", script: :superscript}, " per household this month."
+    ],
+    width: 220, align: :justify, kerning: true
+  )
+```
+
+- `kerning: true` applies pair adjustments for Helvetica, Times and static TrueType fonts with horizontal format 0 pairs in the classic `kern` table. Courier remains monospaced. OpenType GPOS positioning is unsupported.
+- `character_spacing: 0.5` adds half a point between adjacent glyphs. Negative values tighten the text. A span’s spacing applies after its glyphs, including at a change of style. Lines have no trailing adjustment. Kerning and extra spacing are off by default.
+- `underline: true` and `strikethrough: true` follow the text color and size. Use `script: :superscript` or `script: :subscript` for raised or lowered text at 70% size. Return to `:normal` to restore the baseline. Leading stays fixed.
+- `align: :justify` distributes extra space between words in wrapped paragraphs and table cells. Each final line, including lines terminated by an explicit newline or form feed, stays left aligned. Nonbreaking spaces keep their width.
+
+Use the same font, fallback, script, kerning and spacing options in `measure/3` and `text/5`. For mixed styles, pass the spans and paragraph options to `measure_paragraph/3`.
+
 ### Internal links, bookmarks and contents
 
 Give a paragraph or table heading an `:id` and link to it from any span with `link: "#shipments"` or `link: {:dest, "shipments"}`. The destination follows the first line through automatic page breaks. For a table, this includes the space needed by the column labels and first row.
@@ -126,7 +149,7 @@ PDF.write!("report.pdf", doc)
 - `bookmark: true` uses the paragraph or heading text in the PDF reader’s outline. Pass a string for a shorter title. Start at level 1, increase by one for children, and return to a previous level for a sibling.
 - `PDF.destination(doc, "summary")` and `PDF.bookmark(doc, "Summary", id: "summary")` mark the current cursor directly. IDs are unique, nonempty UTF-8 strings. The `scribex:` prefix is reserved.
 - `link: {:page, 1}` targets the first page of the final document, counting any contents pages. Named links can point forward or backward. Both writers check for duplicate IDs, missing targets and skipped bookmark levels during finalization.
-- `table_of_contents: true` prepends linked entries with final page numbers when bookmarks exist. A keyword list accepts `:title`, `:font`, `:size`, `:leading`, `:color` and `:indent` in points. Choose a font that covers the printed titles and page numbers. Bookmark metadata supports Unicode independently of the page font.
+- `table_of_contents: true` prepends linked entries with final page numbers when bookmarks exist. A keyword list accepts `:title`, `:font`, `:fallback`, `:size`, `:leading`, `:color` and `:indent` in points. Choose fonts that cover the printed titles and page numbers. Bookmark metadata supports Unicode independently of the page font.
 
 ### Keeping a section heading with its table
 
@@ -326,13 +349,17 @@ For a wider character repertoire, pass a trusted, embeddable static TrueType fon
 doc =
   PDF.new()
   |> PDF.register_font(:body, File.read!("priv/fonts/body.ttf"))
-  |> PDF.paragraph("Athènes · Αθήνα", font: :body)
+  |> PDF.paragraph("Athènes · Αθήνα", font: :helvetica, fallback: [:body])
 ```
 
-The writer reads Unicode cmap formats 4 and 12 and horizontal advances, embeds used custom fonts in full, and emits a ToUnicode map for searching and copying text. Missing glyphs raise with their Unicode code point. Text is laid out in logical order with one glyph per NFC-normalized scalar. Scripts requiring contextual shaping or bidirectional layout need a different text-layout engine. Font subsetting, OpenType CFF, collections and variable fonts are outside the current API.
+For each missing glyph, Scribex tries the fonts in `:fallback` in order, then raises with the Unicode code point if none can draw it. The list can contain built-in faces and registered keys. A span may supply its own list. Unused fonts and fonts used only to measure text stay out of the PDF.
+
+Both writers subset used TrueType fonts at finalization. Each subset includes the outlines needed by composite characters, and a ToUnicode map preserves search and copy even when characters share a glyph. To embed the entire file, use `PDF.register_font(doc, :body, bytes, subset: false)`. Scribex also embeds the full font when its flags prohibit subsetting and rejects restricted embedding.
+
+The reader supports Unicode cmap formats 4 and 12. Text is laid out in logical order with one glyph per NFC-normalized scalar. Scripts requiring contextual shaping or bidirectional layout need a different text-layout engine. OpenType CFF, collections and variable fonts are unsupported.
 
 ## Run the example and tests
 
 From this package directory, run `mix run examples/dispatch.exs /tmp/dispatch.pdf` to generate the two-page dispatch register. Run `mix test` for the regression suite. The small test fonts contain original geometric shapes covering Unicode aliases and BMP/non-BMP mapping.
 
-CI also runs `mix test --include reader` with Python 3, `pypdf`, and Poppler’s `pdftoppm` installed. This checks text extraction, page totals, and rendered PNG transparency in PDFs produced by both writers.
+CI also runs `mix test --include reader` with Python 3, `pypdf`, and Poppler’s `pdftoppm` installed. This checks text extraction, page totals and PNG transparency, and compares rendered pages with full and subset fonts from both writers.

@@ -64,13 +64,24 @@ defmodule Scribex do
   @type span ::
           String.t()
           | {String.t(),
-             [font: atom(), color: String.t() | {byte(), byte(), byte()}, link: link()]}
+             [
+               font: atom(),
+               color: String.t() | {byte(), byte(), byte()},
+               link: link(),
+               fallback: [atom()],
+               kerning: boolean(),
+               character_spacing: number(),
+               script: :normal | :superscript | :subscript,
+               underline: boolean(),
+               strikethrough: boolean()
+             ]}
   @type path_command ::
           {:move_to, number(), number()}
           | {:line_to, number(), number()}
           | {:curve_to, number(), number(), number(), number(), number(), number()}
           | :close
-  @style_keys [:font, :size, :leading, :color, :align]
+  @type_keys Scribex.Typography.keys()
+  @style_keys [:font, :size, :leading, :color, :align | @type_keys]
   @paragraph_keys [
     :id,
     :bookmark,
@@ -95,7 +106,7 @@ defmodule Scribex do
   pages. Built-in page numbers appear in the bottom margin below the footer.
 
   Set `table_of_contents: true` to prepend linked contents pages based on the
-  bookmarks. Pass a keyword list to customize `:title`, `:font`, `:size`,
+  bookmarks. Pass a keyword list to customize `:title`, `:font`, `:fallback`, `:size`,
   `:leading`, `:color` and `:indent`.
   """
   @spec new(keyword()) :: t()
@@ -180,13 +191,20 @@ defmodule Scribex do
         "#{name} expects {height, draw} with a positive height and a 3-argument callback"
       )
 
-  @doc "Register static TrueType font bytes under an atom. The writer embeds used fonts in full."
+  @doc """
+  Register a static TrueType font. Used fonts are subset at render time unless
+  their embedding flags forbid it. Set `subset: false` to embed the full font.
+  """
   @spec register_font(t(), atom(), binary()) :: t()
-  def register_font(doc, key, data) when is_atom(key) and is_binary(data) do
+  @spec register_font(t(), atom(), binary(), keyword()) :: t()
+  def register_font(doc, key, data, opts \\ []) when is_atom(key) and is_binary(data) do
     if Font.standard?(key) or Map.has_key?(doc.fonts, key),
       do: raise(ArgumentError, "font already registered: #{key}")
 
-    %{doc | fonts: Map.put(doc.fonts, key, TrueType.parse!(data))}
+    subset = Keyword.validate!(opts, subset: true)[:subset]
+    unless is_boolean(subset), do: raise(ArgumentError, "subset must be a boolean")
+    font = TrueType.parse!(data)
+    %{doc | fonts: Map.put(doc.fonts, key, %{font | subset: subset and font.subset})}
   end
 
   @doc "Start another page with the document's page size and margins."
@@ -303,8 +321,12 @@ defmodule Scribex do
   be an absolute URI, `"#section"`, `{:dest, "section"}` or `{:page, 2}`. Each span
   inherits the paragraph style. An entire grapheme uses the style of its start.
 
+  Paragraphs and spans accept an ordered `:fallback` list of font keys,
+  `kerning: true`, `:character_spacing` in points, `underline: true`,
+  `strikethrough: true` and `:script` (`:normal`, `:superscript` or `:subscript`).
   Set `:size`, `:leading`, `:width` and `:align` on the paragraph. Alignment
-  applies to each complete line. A newline starts a line and a form feed forces
+  applies to each complete line. Use `align: :justify` to expand word spaces
+  on soft wraps. A newline starts a line and a form feed forces
   a new page. Use `:orphans` and `:widows` to request minimum line counts
   before and after a break (default 1). Use `keep_together: true` to keep
   the paragraph on one page, or `:keep_with_next` to leave a specified
@@ -328,10 +350,10 @@ defmodule Scribex do
     Layout.measure_paragraph(doc, text, Keyword.validate!(opts, @paragraph_keys))
   end
 
-  @doc "Return the advance width of a single line in points, using the same metrics as paragraph/3."
+  @doc "Measure a single line in points, including font fallback, kerning, character spacing and script scaling."
   def measure(doc, text, opts \\ []) do
-    style = Layout.style(doc, Keyword.validate!(opts, [:font, :size]))
-    text |> Layout.single_line(style.font) |> Layout.advance(style.size)
+    style = Layout.style(doc, Keyword.validate!(opts, [:font, :size | @type_keys]))
+    text |> Layout.single_line(style) |> Layout.advance(style.size)
   end
 
   @doc """
@@ -358,12 +380,22 @@ defmodule Scribex do
   @spec clip(t(), tuple() | [path_command()], (t() -> t())) :: t()
   def clip(doc, path, draw), do: Graphics.clip(doc, path, draw)
 
-  @doc "Draw a single line with its baseline at y. For centered or right alignment, x is the anchor. Accepts :opacity from 0 to 1."
+  @doc """
+  Draw a line with its baseline at y. For centered or right alignment, x is the
+  anchor. Accepts `:opacity` from 0 to 1 and the typography options of `paragraph/3`.
+  Justification requires wrapped text.
+  """
   def text(doc, x, y, text, opts \\ []) when is_number(x) and is_number(y) do
-    style = Layout.style(doc, Keyword.validate!(opts, [:font, :size, :color, :align, :opacity]))
+    style =
+      Layout.style(
+        doc,
+        Keyword.validate!(opts, [:font, :size, :color, :align, :opacity | @type_keys])
+      )
+
+    if style.align == :justify, do: raise(ArgumentError, "justification needs a paragraph width")
 
     Graphics.opacity(doc, opts, fn page ->
-      Layout.draw(page, Layout.single_line(text, style.font), style, x, y, 0)
+      Layout.draw_text_line(page, Layout.single_line(text, style), style, x, y, 0)
     end)
   end
 

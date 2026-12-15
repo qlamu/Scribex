@@ -1,6 +1,6 @@
 defmodule Scribex.Layout do
   @moduledoc false
-  alias Scribex.{Columns, Font, InlineText, Navigation}
+  alias Scribex.{Columns, Font, InlineText, Navigation, Typography}
 
   def number(n) when is_integer(n), do: Integer.to_string(n)
   def number(n) when is_float(n), do: :erlang.float_to_binary(n, [:compact, decimals: 5])
@@ -54,23 +54,36 @@ defmodule Scribex.Layout do
     leading = positive!(Keyword.get(opts, :leading, size * 1.4), :leading)
     if leading < size, do: raise(ArgumentError, "leading must be at least the font size")
     align = Keyword.get(opts, :align, :left)
-    unless align in [:left, :center, :right], do: raise(ArgumentError, "invalid alignment")
 
-    %{
+    unless align in [:left, :center, :right, :justify],
+      do: raise(ArgumentError, "invalid alignment")
+
+    Typography.style(doc, opts, %{
       key: font,
+      fallback: [],
+      kerning: false,
+      spacing: 0,
+      scale: 1,
+      shift: 0,
+      underline: false,
+      strikethrough: false,
       link: nil,
       font: Font.lookup!(doc, font),
       size: size,
       leading: leading,
       color: color(Keyword.get(opts, :color, "#18232C")),
       align: align
-    }
+    })
   end
 
-  def single_line(text, font) do
+  def single_line(text, style) do
     case Font.lines(text) do
-      [line] -> Font.glyphs(line, font)
-      _ -> raise ArgumentError, "use paragraph/3 for multiline text"
+      [line] ->
+        [glyphs] = wrap(Font.glyphs(line, style), :infinity, [], 0, nil)
+        glyphs
+
+      _ ->
+        raise ArgumentError, "use paragraph/3 for multiline text"
     end
   end
 
@@ -79,12 +92,13 @@ defmodule Scribex.Layout do
 
     text
     |> Font.lines()
-    |> Enum.flat_map(fn line -> wrap_line(Font.glyphs(line, style.font), max_units) end)
+    |> Enum.flat_map(fn line -> wrap_line(Font.glyphs(line, style), max_units, style.align) end)
   end
 
-  defp wrap_line(glyphs, max_units) do
+  defp wrap_line(glyphs, max_units, align) do
     [first | rest] = wrap(glyphs, max_units, [], 0, nil)
-    [first | trim_blank_continuations(rest)]
+    lines = [first | trim_blank_continuations(rest)]
+    if align == :justify, do: Typography.justify(lines, max_units), else: lines
   end
 
   # A soft wrap can leave ordinary spaces beyond the last visible glyph.
@@ -103,10 +117,13 @@ defmodule Scribex.Layout do
   defp wrap([], _, rev, _, _), do: [Enum.reverse(rev)]
 
   defp wrap([{cp, _, w} = g | rest] = input, limit, rev, used, break) do
+    {adjusted, delta} = Typography.adjust(rev, g)
+    total = used + delta + w
+
     cond do
-      used + w <= limit + 1.0e-8 ->
+      limit == :infinity or total <= limit + 1.0e-8 ->
         next_break = if cp == 32 and rev != [], do: {rev, rest}, else: break
-        wrap(rest, limit, [g | rev], used + w, next_break)
+        wrap(rest, limit, [g | adjusted], total, next_break)
 
       rev == [] ->
         raise ArgumentError, "column is narrower than one glyph (U+#{Integer.to_string(cp, 16)})"
@@ -127,14 +144,13 @@ defmodule Scribex.Layout do
     do: Enum.reduce(glyphs, 0, fn {_, _, w}, acc -> acc + w end) * size / 1000
 
   # x and baseline are in points from the top left.
-  def draw(doc, [], _style, _x, _baseline, _box), do: doc
-
-  def draw(doc, glyphs, style, x, baseline, box) do
+  defp draw_run(doc, glyphs, style, x, baseline, right) do
     key = style.key
     {tag, state} = Map.get_lazy(doc.used, key, fn -> {"F#{map_size(doc.used) + 1}", %{}} end)
     {bytes, state} = Font.encode(glyphs, style.font, state)
 
-    x = aligned_x(x, box, glyphs, style)
+    baseline = baseline + style.size * style.shift
+    size = style.size * style.scale
 
     command = [
       "q ",
@@ -142,17 +158,32 @@ defmodule Scribex.Layout do
       " rg BT /",
       tag,
       " ",
-      number(style.size),
+      number(size),
       " Tf ",
       number(x),
       " ",
       number(doc.height - baseline),
-      " Td <",
-      Base.encode16(bytes),
-      "> Tj ET Q\n"
+      " Td ",
+      Typography.show(bytes, glyphs, style),
+      " ET Q\n"
     ]
 
-    op(%{doc | used: Map.put(doc.used, key, {tag, state})}, command)
+    doc = op(%{doc | used: Map.put(doc.used, key, {tag, state})}, command)
+
+    doc =
+      if style.underline do
+        y = baseline + size * 0.1
+        line(doc, x, y, right, y, style.color, size * 0.05)
+      else
+        doc
+      end
+
+    if style.strikethrough do
+      y = baseline - size * 0.3
+      line(doc, x, y, right, y, style.color, size * 0.05)
+    else
+      doc
+    end
   end
 
   def copy_resources(page, drawn) do
@@ -368,19 +399,20 @@ defmodule Scribex.Layout do
 
     spans
     |> InlineText.logical_lines(fn opts ->
-      Enum.reduce(opts, base, fn
+      Enum.reduce(opts, Typography.style(doc, opts, base), fn
         {:font, key}, s -> %{s | key: key, font: Font.lookup!(doc, key)}
         {:color, value}, s -> %{s | color: color(value)}
         {:link, target}, s -> %{s | link: Navigation.target!(target)}
+        _, s -> s
       end)
     end)
     |> Stream.flat_map(fn {glyphs, ending} ->
-      lines = wrap_line(glyphs, max_units)
+      lines = wrap_line(glyphs, max_units, base.align)
       if ending == :page, do: lines ++ [:page_break], else: lines
     end)
   end
 
-  defp aligned_x(x, _, _, %{align: :left}), do: x
+  defp aligned_x(x, _, _, %{align: align}) when align in [:left, :justify], do: x
 
   defp aligned_x(x, box, glyphs, %{align: :right, size: size}),
     do: x + box - advance(glyphs, size)
@@ -388,16 +420,15 @@ defmodule Scribex.Layout do
   defp aligned_x(x, box, glyphs, %{align: :center, size: size}),
     do: x + (box - advance(glyphs, size)) / 2
 
-  def draw_text_line(doc, [{_, {_, _}, _} | _] = line, style, x, baseline, box) do
+  def draw_text_line(doc, line, style, x, baseline, box) do
     x = aligned_x(x, box, line, style)
 
     {doc, _} =
       line
-      |> Enum.chunk_by(fn {_, {style, _}, _} -> style end)
-      |> Enum.reduce({doc, x}, fn [{_, {run_style, _}, _} | _] = run, {page, x} ->
-        glyphs = Enum.map(run, fn {cp, {_, id}, w} -> {cp, id, w} end)
-        page = draw(page, glyphs, %{run_style | align: :left}, x, baseline, 0)
-        right = x + advance(glyphs, style.size)
+      |> Enum.chunk_by(fn {_, {style, _, _}, _} -> style end)
+      |> Enum.reduce({doc, x}, fn [{_, {run_style, _, _}, _} | _] = run, {page, x} ->
+        right = x + advance(run, style.size)
+        page = draw_run(page, run, run_style, x, baseline, right)
 
         page =
           if run_style.link && right > x do
@@ -411,10 +442,6 @@ defmodule Scribex.Layout do
       end)
 
     doc
-  end
-
-  def draw_text_line(doc, line, style, x, baseline, box) do
-    draw(doc, line, style, x, baseline, box)
   end
 
   def ensure_room(doc, height),
