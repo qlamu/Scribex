@@ -53,11 +53,10 @@ defmodule Scribex do
     Container,
     Font,
     Graphics,
-    JPEG,
+    Image,
     Layout,
     Navigation,
     Page,
-    PNG,
     Theme,
     TrueType,
     Writer
@@ -737,46 +736,66 @@ defmodule Scribex do
   end
 
   @doc group: "Drawing"
-  @doc "Place JPEG or PNG bytes at (x,y) with a given width in points. Preserves aspect ratio and PNG transparency, and reuses identical images across pages."
+  @doc """
+  Place JPEG or PNG bytes at the top-left point `{x, y}` with the given width
+  in points. The height follows the image's aspect ratio. See `image/6` for
+  fitting, cropping and rounded corners.
+  """
   @spec image(t(), number(), number(), binary(), number()) :: t()
-  def image(doc, x, y, bytes, width) when is_number(x) and is_number(y) and is_binary(bytes) do
-    width = Layout.positive!(width, :width)
+  def image(doc, x, y, bytes, width), do: image(doc, x, y, bytes, width, [])
 
-    {image, images} =
-      case Map.fetch(doc.images, bytes) do
-        {:ok, image} ->
-          {image, doc.images}
+  @doc group: "Drawing"
+  @doc """
+  Place an image without moving the cursor. Supply `:height` in points to
+  fit the image into a box of the given width and height at `{x, y}`.
 
-        :error ->
-          image = Map.put(image_info!(bytes), :tag, "Im#{map_size(doc.images) + 1}")
-          {image, Map.put(doc.images, bytes, image)}
-      end
+  * `:fit` defaults to `:contain`, which shows the entire image. Use `:cover`
+    to fill the box and clip the overflow. Both preserve the aspect ratio.
+  * `:align` (`:left`, `:center`, `:right`) and `:valign` (`:top`, `:middle`,
+    `:bottom`) position the image or select the part to keep. Defaults are
+    `:center` and `:middle`. Fitting and alignment require `:height`.
+  * `:radius` rounds the visible image, even without `:height`. Supply
+    nonnegative points or a theme spacing name. The default is zero and
+    the maximum is half the shorter visible side. Larger values are capped.
 
-    height = width * image.height / image.width
+  PNG transparency is preserved. Clipping only affects display. The complete
+  image is embedded once and shared across placements, including different crops.
 
-    Layout.op(%{doc | images: images}, [
-      "q ",
-      Layout.number(width),
-      " 0 0 ",
-      Layout.number(height),
-      " ",
-      Layout.number(x),
-      " ",
-      Layout.number(doc.height - y - height),
-      " cm /",
-      image.tag,
-      " Do Q\n"
-    ])
+      iex> bytes = File.read!("assets/scribex.png")
+      iex> doc = Scribex.new()
+      iex> fitted = Scribex.image(doc, 48, 48, bytes, 120, height: 120, fit: :cover, radius: 12)
+      iex> Scribex.remaining_height(fitted) == Scribex.remaining_height(doc)
+      true
+  """
+  @spec image(t(), number(), number(), binary(), number(), keyword()) :: t()
+  def image(doc, x, y, bytes, width, opts)
+      when is_number(x) and is_number(y) and is_binary(bytes) do
+    Image.draw(doc, x, y, bytes, width, opts)
   end
 
-  defp image_info!(<<137, "PNG\r\n", 26, 10, _::binary>> = bytes), do: PNG.info!(bytes)
+  @doc group: "Drawing"
+  @doc """
+  Draw a small SVG logo or icon as PDF vectors at the top-left point
+  `{x, y}`. The width is in points. The flow cursor stays in place.
 
-  defp image_info!(<<0xFF, 0xD8, _::binary>> = bytes) do
-    info = JPEG.info!(bytes)
-    Map.merge(info, %{space: "/" <> info.space, data: bytes, filter: "/DCTDecode", mask: nil})
+  Use a `viewBox` or positive numeric SVG width and height. The options from
+  `image/6` apply. Set `:color` to an RGB color or a theme name to replace
+  `currentColor` (default black).
+
+  Supports groups, basic shapes and paths with lines and Bézier curves.
+  See the [SVG subset](readme.html#svg-logos-and-icons) for syntax and limits.
+  Unsupported features including text, CSS, arcs, references and embedded
+  images raise `ArgumentError`. Input is limited to 256 KiB.
+
+      iex> svg = ~s(<svg viewBox="0 0 24 24"><path fill="currentColor" d="M12 2L22 22H2Z"/></svg>)
+      iex> doc = Scribex.svg(Scribex.new(), 48, 48, svg, 36, color: "#D94820")
+      iex> Scribex.render(doc) |> String.starts_with?("%PDF-")
+      true
+  """
+  @spec svg(t(), number(), number(), binary(), number(), keyword()) :: t()
+  def svg(doc, x, y, bytes, width, opts \\ []) do
+    Scribex.SVG.draw(doc, x, y, bytes, width, opts)
   end
-
-  defp image_info!(_), do: raise(ArgumentError, "expected JPEG or PNG image bytes")
 
   @doc group: "Text and tables"
   @doc """

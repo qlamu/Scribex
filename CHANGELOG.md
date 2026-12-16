@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.3.0
+
+- Added `Scribex.image/6` for proportional JPEG and PNG fitting with
+  `:contain` and `:cover`, horizontal and vertical alignment, and rounded
+  corners. Both writers reuse the original image across crops. Existing
+  `image/5` calls retain their width-based sizing.
+- Added `Scribex.svg/5` and `Scribex.svg/6` for SVG logos and icons drawn as
+  PDF vectors. The supported subset includes shapes, groups, paths with
+  Bézier curves, simple transforms, solid paints and theme colors through
+  `currentColor`. Unsupported SVG features raise `ArgumentError`.
+- Bundled image cropping and SVG logo examples with the package and gallery.
+
 ## 1.2.0
 
 - Added `Scribex.container/3`, `Scribex.row/3` and `Scribex.grid/4` with

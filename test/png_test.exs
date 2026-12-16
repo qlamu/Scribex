@@ -102,7 +102,17 @@ defmodule Scribex.PNGTest do
       |> PDF.image(90, 0, indexed, 30)
     end
 
-    build = fn doc -> doc |> paint.() |> PDF.add_page() |> paint.() end
+    build = fn doc ->
+      doc
+      |> paint.()
+      |> PDF.add_page()
+      |> PDF.rect(0, 0, 120, 90, fill: "#0000FF")
+      |> PDF.image(10, 10, indexed, 30, height: 30, fit: :cover, align: :right, radius: 15)
+      |> PDF.image(50, 10, indexed, 30, height: 30, fit: :cover)
+      |> PDF.image(90, 10, indexed, 30, height: 30, fit: :cover, align: :left)
+      |> PDF.image(10, 45, indexed, 90, height: 40, radius: 12)
+      |> PDF.image(102, 72, bytes, 18)
+    end
 
     for mode <- [:buffered, :stream] do
       path = Path.join(dir, "#{mode}.pdf")

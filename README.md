@@ -14,10 +14,10 @@ Add [Scribex from Hex](https://hex.pm/packages/scribex) to `deps/0` in your appl
 {:scribex, "~> 1.0"}
 ```
 
-This constraint accepts 1.x releases. Themes require 1.1.0 or later. Containers, rows and grids require 1.2.0 or later. To pin a GitHub release instead, use the following dependency.
+This constraint accepts 1.x releases. Themes require 1.1.0 or later. Containers, rows and grids require 1.2.0 or later. Image fitting and SVG require 1.3.0 or later. To pin a GitHub release instead, use the following dependency.
 
 ```elixir
-{:scribex, github: "qlamu/Scribex", tag: "v1.2.0"}
+{:scribex, github: "qlamu/Scribex", tag: "v1.3.0"}
 ```
 
 ### Upgrading to 1.0
@@ -148,6 +148,65 @@ mix run examples/invoice.exs print.pdf print
 - `image(doc, x, y, image_bytes, width)` accepts JPEG or PNG bytes and preserves the aspect ratio. Supply pixels in display orientation. For example, `PDF.image(doc, 48, 48, File.read!("logo.png"), 96)` places a 96-point-wide logo. Reusing identical bytes across pages or in a repeating header shares one image and its transparency mask.
 - PNGs can be grayscale, RGB, or indexed, including Adam7-interlaced images. Alpha channels, palette transparency, and transparent color keys blend against the underlying page. The writer compares color keys at the source precision and scales 16-bit samples to 8 bits for PDF 1.4. Animated PNGs use the default image. JPEGs retain their original 8-bit grayscale or RGB data.
 - `add_page/1` forces a page break. Use `add_page/2` to change the size, orientation or margins of the next page and its continuations.
+
+### Fitting and cropping images
+
+The `image/6` options let you place a JPEG or PNG in a fixed box without stretching it. This example uses the bundled banner twice. The first placement shows the full banner. The second keeps the artwork on the right.
+
+```elixir
+alias Scribex, as: PDF
+
+banner = File.read!("assets/scribex.png")
+
+doc =
+  PDF.new()
+  |> PDF.image(48, 48, banner, 208, height: 154, fit: :contain)
+  |> PDF.image(276, 48, banner, 208, height: 154, fit: :cover, align: :right, radius: 12)
+
+PDF.write!("crops.pdf", doc)
+```
+
+- Supply a positive `:height` in points to use fitting and alignment. The default `:contain` leaves unused space transparent. Use `:cover` to fill the box and clip any overflow.
+- Set `:align` to `:left`, `:center` (default) or `:right` and `:valign` to `:top`, `:middle` (default) or `:bottom`. These position the image within spare space or choose which edge to keep when cropping.
+- Set `:radius` to nonnegative points or a theme spacing name, with or without a height. The default is zero. Scribex rounds the visible image corners and caps the radius at half the shorter visible side. For a circular portrait, use equal width and height, `fit: :cover` and a radius of half the width.
+
+Images leave the cursor in place. Use `flow_block/3` to reserve space in flowing content. Both writers share one embedded image across crops. **Cropping only hides pixels.** Remove sensitive content from the source image before embedding it.
+
+Run `mix run examples/images.exs images.pdf` to compare the full banner with left and right crops.
+
+### SVG logos and icons
+
+Use `svg/5` to place SVG bytes at a top-left point with a width in points. Scribex draws PDF vectors and leaves the cursor in place. Use `svg/6` for the [image fitting options](#fitting-and-cropping-images) or supply `:color` for artwork that uses `currentColor`.
+
+```elixir
+alias Scribex, as: PDF
+
+icon = """
+<svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+     stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+  <circle cx="12" cy="12" r="10"/>
+  <path d="M7 12l3 3 7-7"/>
+</svg>
+"""
+
+doc =
+  PDF.new(theme: [colors: [success: "#196354"]])
+  |> PDF.svg(48, 48, icon, 32, color: :success)
+  |> PDF.text(90, 69, "Payment received", size: 14)
+
+PDF.write!("paid.pdf", doc)
+```
+
+Run `mix run examples/svg.exs svg.pdf` to see the same mark at three sizes. For a logo used repeatedly in a report, draw it once in a [reusable component](#reusable-drawing-components) and place the component on each page.
+
+#### Supported SVG subset
+
+- Supply a UTF-8 `<svg>` with quoted attributes. A `viewBox="minX minY width height"` defines the source bounds and takes precedence over root dimensions. Without a viewBox, supply both `width` and `height`. Root dimensions may use `px`. The viewport clips overflow. Other lengths use unitless SVG coordinates.
+- Use `g`, `rect`, `circle`, `ellipse`, `line`, `polygon`, `polyline` and `path`. Sizes and radii must be positive. Rectangle corners may use a single `rx` or `ry`, or equal values that fit within half the shorter side. Groups and shapes accept one `translate`, `scale` or `rotate` per element. Nest groups to combine transforms.
+- Paths support absolute and relative `M L H V C S Q T Z` commands with repeated coordinates. Convert elliptical arcs to Bézier curves before embedding.
+- Set `fill` and `stroke` to `#RGB`, `#RRGGBB`, `black`, `white`, `none` or `currentColor`. The default fill and current color are black. Stroke defaults to none. Presentation attributes inherit from the root and groups, including `fill-rule` (nonzero or evenodd), `stroke-width`, `stroke-linecap` (butt, round, square), `stroke-linejoin` (miter, round, bevel), `fill-opacity` and `stroke-opacity` (0 to 1).
+- Unsupported input raises `ArgumentError`. Omit text, CSS, filters, gradients, masks, embedded images, references, DTDs and XML entities. Scribex never fetches external resources. Ordinary XML comments and an optional XML 1.0 UTF-8 declaration are accepted. IDs are ignored.
+- Limits per SVG are 256 KiB, 1,024 elements, 12 levels including the root and 32 attributes per element. Numeric lists and paths allow 16,384 tokens per attribute. Numbers may use up to 32 bytes and an absolute value of 1,000,000. Root dimensions, viewBox sizes and absolute scale factors must be at least 0.00001.
 
 ### Measuring and keeping content together
 

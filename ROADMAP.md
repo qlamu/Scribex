@@ -23,11 +23,15 @@ The 1.2.0 [composable layouts](README.md#containers-rows-and-grids) milestone
 is implemented in this checkout. The [sales report](examples/report.exs)
 combines nested summary cards and a multi-page table in both writers.
 
+1.3.0 adds [image fitting and cropping](README.md#fitting-and-cropping-images)
+and a [documented SVG subset](README.md#svg-logos-and-icons) for logos and
+icons. The [image](examples/images.exs) and [SVG](examples/svg.exs) examples
+show proportional fitting, rounded crops and theme colors.
+
 ## Next milestones
 
 | Target | Focus | First useful outcome |
 | --- | --- | --- |
-| 1.3.0 | Images and SVG | Fit, crop and round images with cover and contain modes. Render a documented subset of SVG for logos and icons. |
 | 1.4.0 | Native vector charts | Draw themed bar, line, area, pie and donut charts with axes, legends and labels where applicable. |
 | 1.5.0 | Interactive documents | Generate fillable forms with text fields and checkboxes, annotations and file attachments. Verify behavior in independent readers. |
 | 1.6.0 | Internationalization | Improve Unicode handling and font fallback. Test bidirectional layout and complex script shaping against representative multilingual documents. |

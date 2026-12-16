@@ -595,9 +595,15 @@ defmodule Scribex.Layout do
   end
 
   def paint(doc, path, fill, stroke, weight, dash) do
+    paint_solid(doc, path, fill, stroke, weight, dash, %{evenodd: false})
+  end
+
+  def paint_solid(doc, path, fill, stroke, weight, dash, style) do
     operator =
       cond do
+        fill && stroke && style.evenodd -> "B*"
         fill && stroke -> "B"
+        fill && style.evenodd -> "f*"
         fill -> "f"
         true -> "S"
       end
@@ -609,6 +615,10 @@ defmodule Scribex.Layout do
       number(weight),
       " w ",
       dash_pattern(dash),
+      if(stroke && Map.has_key?(style, :cap),
+        do: [number(style.cap), " J ", number(style.join), " j 4 M "],
+        else: []
+      ),
       path,
       operator,
       " Q\n"

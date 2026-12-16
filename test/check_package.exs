@@ -23,8 +23,10 @@ unless metadata =~ ~r/\{<<"requirements">>,\s*\[\]\}\./,
 
 :ok = :erl_tar.extract({:binary, contents}, [:compressed, cwd: String.to_charlist(dir)])
 
-for path <-
-      ~w(LICENSE CHANGELOG.md README.md assets/scribex.png mix.exs examples/dispatch.exs examples/page_layouts.exs examples/invoice.exs examples/report.exs) do
+examples = ~w(dispatch page_layouts invoice report images svg)
+scripts = Enum.map(examples, &"examples/#{&1}.exs")
+
+for path <- ~w(LICENSE CHANGELOG.md README.md assets/scribex.png mix.exs) ++ scripts do
   unless File.regular?(Path.join(dir, path)), do: raise("missing package file #{path}")
 end
 
@@ -64,7 +66,7 @@ File.cd!(dir, fn ->
   Mix.install([{:scribex, path: dir}])
   ^version = to_string(Application.spec(:scribex, :vsn))
 
-  for example <- ["dispatch", "page_layouts", "invoice", "report"] do
+  for example <- examples do
     output = Path.join(dir, "#{example}.pdf")
     System.argv([output])
     Code.require_file("examples/#{example}.exs")

@@ -1,0 +1,34 @@
+# mix run examples/svg.exs svg.pdf
+alias Scribex, as: PDF
+
+# A single vector mark in three sizes. The background shows between waves.
+mark = """
+<svg viewBox="0 0 120 120" xmlns="http://www.w3.org/2000/svg" fill="currentColor">
+  <circle cx="60" cy="32" r="20"/>
+  <g fill="none" stroke="currentColor" stroke-width="7" stroke-linecap="round">
+    <path d="M12 61 Q24 49 36 61 T60 61 T84 61 T108 61"/>
+    <path d="M18 79 Q28.5 67 39 79 T60 79 T81 79 T102 79"/>
+    <path d="M32 98 Q39 89 46 98 T60 98 T74 98 T88 98"/>
+  </g>
+</svg>
+"""
+
+theme = [colors: [ocean: "#123D42", foam: "#E5F4EB", sun: "#FE6B38", paper: "#FFF9EC"]]
+label = [font: :helvetica_bold, size: 9, character_spacing: 1.1]
+
+doc =
+  PDF.new(size: {420, 510}, title: "Tidepool / Identity", theme: theme)
+  |> PDF.rect(0, 0, 420, 510, fill: :paper)
+  |> PDF.svg(22, 16, mark, 36, color: :sun)
+  |> PDF.text(64, 41, "Tidepool", font: :times_bold, size: 22, color: :ocean)
+  |> PDF.text(394, 38, "VISUAL IDENTITY", [color: :ocean, align: :right] ++ label)
+  |> PDF.rounded_rect(24, 68, 372, 252, 14, fill: :ocean)
+  |> PDF.svg(96, 80, mark, 228, color: :foam)
+  |> PDF.rounded_rect(24, 336, 178, 126, 12, fill: :foam)
+  |> PDF.svg(53, 339, mark, 120, color: :ocean)
+  |> PDF.rounded_rect(218, 336, 178, 126, 12, fill: :sun)
+  |> PDF.svg(247, 339, mark, 120, color: :paper)
+  |> PDF.text(24, 485, "01   /   COASTAL MARK", [color: :ocean] ++ label)
+  |> PDF.text(396, 485, "SVG", [color: :ocean, align: :right] ++ label)
+
+PDF.write!(List.first(System.argv()) || "svg.pdf", doc)
