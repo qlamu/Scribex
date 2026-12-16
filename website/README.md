@@ -10,4 +10,4 @@ python3 -m http.server 8734 --bind 127.0.0.1 --directory tmp/site
 
 Open [the local preview](http://127.0.0.1:8734/). Serve the site over HTTP so the source viewer can fetch the scripts.
 
-Edit the site in `website/public` and the examples in `website/samples` or `examples/page_layouts.exs`. Run the build again to regenerate the PDFs, PNG previews, source files and API documentation in `tmp/site`. The Website workflow builds and deploys these files on relevant changes to `main`.
+Edit the site in `website/public` and the examples in `website/samples` and the bundled `examples/page_layouts.exs` and `examples/invoice.exs`. Run the build again to regenerate the PDFs, PNG previews, source files and API documentation in `tmp/site`. The Studio invoice preview switches between two themes generated from the same script. The Website workflow builds and deploys these files on relevant changes to `main`.

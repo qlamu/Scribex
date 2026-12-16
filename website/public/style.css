@@ -184,6 +184,9 @@ footer a { white-space: nowrap }
 }
 @media (max-width: 380px) {
   .version { display: none }
+  .preview .bar { padding-inline: 8px; font-size: 13px }
+  .pages { gap: 3px }
+  .pages span { font-size: 12px }
   .actions .button { padding: 0 11px }
 }
 @media (prefers-reduced-motion: reduce) {

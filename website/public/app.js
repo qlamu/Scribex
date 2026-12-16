@@ -54,10 +54,16 @@ const [previous, next] = all(".pages button");
 function preview(number) {
   page = number;
   const id = selected.dataset.id;
-  const count = ["journal", "page_layouts"].includes(id) ? 2 : 1;
-  $("#preview").src = "samples/" + id + "-" + page + ".png";
-  $("#preview").alt = selected.textContent + " page " + page;
-  $(".pages span").textContent = page + " / " + count;
+  const invoice = id === "invoice";
+  const count = invoice || ["journal", "page_layouts"].includes(id) ? 2 : 1;
+  const sample = invoice && page === 2 ? "invoice-print" : id;
+  const label = invoice ? ["Studio", "Print"][page - 1] + " theme" : page + " / " + count;
+  all(".open-pdf").forEach(link => link.href = "samples/" + sample + ".pdf");
+  $("#preview").src = "samples/" + sample + "-" + (invoice ? 1 : page) + ".png";
+  $("#preview").alt = selected.textContent + " " + label;
+  $(".pages span").textContent = label;
+  previous.setAttribute("aria-label", invoice ? "Previous theme" : "Previous page");
+  next.setAttribute("aria-label", invoice ? "Next theme" : "Next page");
   previous.disabled = page === 1;
   next.disabled = page === count;
 }
@@ -68,9 +74,8 @@ async function showExample(tab) {
   selected = tab;
   const id = tab.dataset.id;
   const file = id + ".exs";
-  const folder = id === "page_layouts" ? "examples/" : "website/samples/";
+  const folder = ["invoice", "page_layouts"].includes(id) ? "examples/" : "website/samples/";
   tabs.forEach(item => item.setAttribute("aria-pressed", String(item === tab)));
-  all(".open-pdf").forEach(link => link.href = "samples/" + id + ".pdf");
   $("#example-link").href = "https://github.com/qlamu/Scribex/blob/main/" + folder + file;
   $("#file").textContent = file;
   preview(1);

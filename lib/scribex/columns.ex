@@ -10,7 +10,7 @@ defmodule Scribex.Columns do
 
   def draw(doc, spec, opts, build) do
     opts = Keyword.validate!(opts, gap: 16)
-    gap = opts[:gap]
+    gap = Scribex.Theme.points(doc.theme, opts[:gap])
     unless is_number(gap) and gap >= 0, do: raise(ArgumentError, "column gap must be nonnegative")
 
     case {spec, build} do

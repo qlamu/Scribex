@@ -112,7 +112,7 @@ defmodule Scribex.Graphics do
     shading(doc, 3, first ++ last, colors)
   end
 
-  def fill(doc, color), do: {doc, Layout.color(color)}
+  def fill(doc, color), do: {doc, Scribex.Theme.ink(doc.theme, color)}
 
   defp circle!(doc, {x, y, r}) when is_number(x) and is_number(y) and is_number(r) and r >= 0,
     do: [x, doc.height - y, r]
@@ -121,7 +121,7 @@ defmodule Scribex.Graphics do
     do: raise(ArgumentError, "expected a gradient circle {x, y, nonnegative radius}")
 
   defp shading(doc, type, coords, [_, _ | _] = colors) when is_list(colors) do
-    key = {type, numbers(coords), Enum.map(colors, &Layout.color/1)}
+    key = {type, numbers(coords), Enum.map(colors, &Scribex.Theme.ink(doc.theme, &1))}
     tag = Map.get_lazy(doc.shadings, key, fn -> "Sh#{map_size(doc.shadings) + 1}" end)
     {%{doc | shadings: Map.put(doc.shadings, key, tag)}, {:shading, tag}}
   end

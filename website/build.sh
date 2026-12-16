@@ -5,10 +5,13 @@ out=tmp/site
 mkdir -p "$out/samples"
 cp website/public/* "$out/"
 SCRIBEX_SOURCE_REF="${GITHUB_SHA:-main}" mix docs --warnings-as-errors --formatter html --output "$out/docs"
-for script in website/samples/*.exs examples/page_layouts.exs; do
+for script in website/samples/*.exs examples/page_layouts.exs examples/invoice.exs; do
   name=$(basename "$script" .exs)
   base="$out/samples/$name"
   mix run "$script" "$base.pdf"
   cp "$script" "$base.exs"
   pdftoppm -png -scale-to 1120 "$base.pdf" "$base"
 done
+base="$out/samples/invoice-print"
+mix run examples/invoice.exs "$base.pdf" print
+pdftoppm -png -scale-to 1120 "$base.pdf" "$base"

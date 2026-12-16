@@ -1,6 +1,6 @@
 defmodule Scribex.Table.Grid do
   @moduledoc false
-  alias Scribex.Layout
+  alias Scribex.{Layout, Theme}
 
   def columns([], _), do: raise(ArgumentError, "table needs at least one column")
 
@@ -64,7 +64,7 @@ defmodule Scribex.Table.Grid do
         start = Enum.find(next..count, &(not Map.has_key?(taken, &1)))
         if start == count, do: wrong_count!(index)
         column = elem(columns, start)
-        cell = cell(value, table.padding, column.align, style, fill)
+        cell = cell(value, table, column.align, style, fill)
         stop = start + cell.colspan - 1
 
         if stop >= count or Enum.any?(start..stop, &Map.has_key?(taken, &1)),
@@ -82,7 +82,7 @@ defmodule Scribex.Table.Grid do
   defp row(_, index, _, _, _, _), do: wrong_count!(index)
   defp wrong_count!(index), do: raise(ArgumentError, "wrong cell count in row #{index}")
 
-  defp cell(value, padding, align, style, fill) do
+  defp cell(value, table, align, style, fill) do
     {value, opts} =
       case value do
         {text, opts} when is_list(opts) ->
@@ -93,7 +93,11 @@ defmodule Scribex.Table.Grid do
           {value, []}
       end
 
-    padding = Keyword.get(opts, :padding, padding)
+    padding =
+      case Keyword.fetch(opts, :padding) do
+        :error -> table.padding
+        {:ok, value} -> Theme.points(table.theme, value)
+      end
 
     unless is_number(padding) and padding >= 0,
       do: raise(ArgumentError, "cell padding must be nonnegative")
@@ -111,7 +115,10 @@ defmodule Scribex.Table.Grid do
       style: %{style | align: alignment!(Keyword.get(opts, :align, align))},
       padding: padding,
       fill:
-        if(Keyword.has_key?(opts, :background), do: Layout.color(opts[:background]), else: fill),
+        if(Keyword.has_key?(opts, :background),
+          do: Theme.ink(table.theme, opts[:background]),
+          else: fill
+        ),
       valign: valign,
       colspan: span!(opts, :colspan),
       rowspan: span!(opts, :rowspan)

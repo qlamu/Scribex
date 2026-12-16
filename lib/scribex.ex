@@ -57,6 +57,7 @@ defmodule Scribex do
     Navigation,
     Page,
     PNG,
+    Theme,
     TrueType,
     Writer
   }
@@ -88,6 +89,7 @@ defmodule Scribex do
             shadings: %{},
             used: %{},
             compress: true,
+            theme: Theme.new([]),
             page_numbers: false,
             title: "",
             author: ""
@@ -105,8 +107,9 @@ defmodule Scribex do
           String.t()
           | {String.t(),
              [
+               style: atom(),
                font: atom(),
-               color: String.t() | {byte(), byte(), byte()},
+               color: atom() | String.t() | {byte(), byte(), byte()},
                link: link(),
                fallback: [atom()],
                kerning: boolean(),
@@ -136,7 +139,7 @@ defmodule Scribex do
           | {:ellipse, number(), number(), number(), number()}
           | [path_command(), ...]
   @type_keys Scribex.Typography.keys()
-  @style_keys [:font, :size, :leading, :color, :align | @type_keys]
+  @style_keys [:style | Theme.keys()]
   @paragraph_keys [
     :id,
     :bookmark,
@@ -155,6 +158,32 @@ defmodule Scribex do
   `:landscape`), `:margin` (points or `{horizontal, vertical}`),
   `:title`, `:author`, `:compress`, `:page_numbers`, `:header` and `:footer`.
 
+  Pass a `:theme` keyword list with `:colors` (hex strings or RGB tuples),
+  `:spacing` (nonnegative points) and `:styles` (text options). Each section
+  is a keyword list with unique atom names. Refer to a color or gap by name
+  and select a text style with `:style`. Without a selection the usual defaults
+  apply. The presets are `:heading` (22 pt Helvetica Bold), `:body` (11 pt
+  Helvetica) and `:caption` (9 pt Helvetica in `#526473`).
+
+  A definition replaces any preset of the same name. Use `extends: :parent`
+  to inherit another style. Local options override inherited values and
+  explicit call options win. Styles accept font, size, leading, color,
+  alignment and the typography options of `paragraph/3`. Font keys are
+  looked up when used, so registered fonts work too. Missing names and
+  circular inheritance raise `ArgumentError`.
+
+  Palette names work in all color options. Spacing names work for margins,
+  column gaps, table and cell padding, leading, contents indentation,
+  `:keep_with_next`, `space/2`, `ensure_space/2` and `flow_block/3`.
+  Use `color/2` and `spacing/2` to look up values for custom drawing.
+
+      iex> theme = [colors: [brand: "#196354"], spacing: [sm: 6],
+      ...>          styles: [title: [extends: :heading, color: :brand, leading: 28]]]
+      iex> doc = Scribex.new(theme: theme, size: :letter, margin: 36)
+      iex> doc = doc |> Scribex.paragraph("Invoice", style: :title) |> Scribex.space(:sm)
+      iex> Scribex.remaining_height(doc)
+      686
+
   Set either `:header` or `:footer` to `{height, fn page, x, y -> ... end}`.
   The callback receives the region's top-left corner in points. Return the page
   after drawing with positioned primitives such as `text/5` or `image/5`.
@@ -171,7 +200,8 @@ defmodule Scribex do
 
   Set `table_of_contents: true` to prepend linked contents pages based on the
   bookmarks. Pass a keyword list to customize `:title`, `:font`, `:fallback`, `:size`,
-  `:leading`, `:color` and `:indent`.
+  `:leading`, `:color` and `:indent`. Both page numbers and contents accept
+  `:style` and use the properties supported by their respective options.
 
       iex> page = Scribex.new(size: :letter, margin: {36, 24})
       iex> Scribex.content_width(page)
@@ -183,6 +213,7 @@ defmodule Scribex do
   def new(opts \\ []) do
     opts =
       Keyword.validate!(opts,
+        theme: [],
         size: :a4,
         orientation: :as_given,
         first_page: [],
@@ -206,15 +237,38 @@ defmodule Scribex do
         do: raise(ArgumentError, "#{key} must be UTF-8")
     end
 
+    theme = Theme.new(opts[:theme])
+
     %__MODULE__{
-      table_of_contents: Navigation.contents_options(opts[:table_of_contents]),
+      theme: theme,
+      table_of_contents: Navigation.contents_options(opts[:table_of_contents], theme),
       title: opts[:title],
       author: opts[:author],
-      page_numbers: Page.numbers(opts[:page_numbers]),
+      page_numbers: Page.numbers(opts[:page_numbers], theme),
       compress: opts[:compress]
     }
     |> Page.init(opts)
   end
+
+  @doc group: "Documents and pages"
+  @doc """
+  Return the original color value for a palette name. Unknown names raise `ArgumentError`.
+
+      iex> Scribex.color(Scribex.new(theme: [colors: [ink: "#112233"]]), :ink)
+      "#112233"
+  """
+  @spec color(t(), atom()) :: String.t() | {byte(), byte(), byte()}
+  def color(doc, name) when is_atom(name), do: Theme.color(doc.theme, name)
+
+  @doc group: "Documents and pages"
+  @doc """
+  Return a named spacing value in points for layout calculations. Unknown names raise `ArgumentError`.
+
+      iex> Scribex.spacing(Scribex.new(theme: [spacing: [small: 4]]), :small)
+      4
+  """
+  @spec spacing(t(), atom()) :: number()
+  def spacing(doc, name) when is_atom(name), do: Theme.points(doc.theme, name)
 
   @doc group: "Text and tables"
   @doc """
@@ -314,7 +368,9 @@ defmodule Scribex do
 
   @doc group: "Flow layout"
   @doc "Advance to the next suitable column or page if fewer than the requested points remain."
-  @spec ensure_space(t(), number()) :: t()
+  @spec ensure_space(t(), number() | atom()) :: t()
+  def ensure_space(doc, name) when is_atom(name), do: ensure_space(doc, spacing(doc, name))
+
   def ensure_space(doc, height) when is_number(height) and height >= 0 do
     if height > Layout.max_capacity(doc) + 1.0e-8,
       do: raise(ArgumentError, "space exceeds the page body")
@@ -325,9 +381,10 @@ defmodule Scribex do
   def ensure_space(_, _), do: raise(ArgumentError, "space must be nonnegative")
 
   @doc group: "Flow layout"
-  @doc "Advance by the given points, moving the entire gap to a fresh column or page if necessary."
-  @spec space(t(), number()) :: t()
+  @doc "Advance by points or a named theme gap, moving the entire gap to a fresh column or page if necessary."
+  @spec space(t(), number() | atom()) :: t()
   def space(doc, height) do
+    height = Theme.points(doc.theme, height)
     page = ensure_space(doc, height)
     %{page | cursor: page.cursor + height}
   end
@@ -348,9 +405,9 @@ defmodule Scribex do
   Return the document after using positioned drawing functions inside the block.
   The next flow element starts immediately below the reserved area.
   """
-  @spec flow_block(t(), number(), (t(), number(), number() -> t())) :: t()
+  @spec flow_block(t(), number() | atom(), (t(), number(), number() -> t())) :: t()
   def flow_block(doc, height, draw) when is_function(draw, 3),
-    do: Layout.flow_block(doc, height, draw)
+    do: Layout.flow_block(doc, Theme.points(doc.theme, height), draw)
 
   @doc group: "Drawing"
   @doc """
@@ -376,6 +433,10 @@ defmodule Scribex do
   be an absolute URI, `"#section"`, `{:dest, "section"}` or `{:page, 2}`. Each span
   inherits the paragraph style. An entire grapheme uses the style of its start.
 
+  Set `:style` to a preset or named theme style. Spans can select their own
+  style, using only inline options (size, leading and alignment stay with
+  the paragraph). Explicit span options take precedence.
+
   Paragraphs and spans accept an ordered `:fallback` list of font keys,
   `kerning: true`, `:character_spacing` in points, `underline: true`,
   `strikethrough: true` and `:script` (`:normal`, `:superscript` or `:subscript`).
@@ -392,7 +453,7 @@ defmodule Scribex do
   """
   @spec paragraph(t(), String.t() | [span()], keyword()) :: t()
   def paragraph(doc, text, opts \\ []) when is_binary(text) or is_list(text) do
-    Layout.paragraph(doc, text, Keyword.validate!(opts, @paragraph_keys))
+    Layout.paragraph(doc, text, paragraph_options(doc, opts))
   end
 
   @doc group: "Text and tables"
@@ -403,12 +464,16 @@ defmodule Scribex do
   @spec measure_paragraph(t(), String.t() | [span()], keyword()) ::
           %{line_count: pos_integer(), height: number()}
   def measure_paragraph(doc, text, opts \\ []) when is_binary(text) or is_list(text) do
-    Layout.measure_paragraph(doc, text, Keyword.validate!(opts, @paragraph_keys))
+    Layout.measure_paragraph(doc, text, paragraph_options(doc, opts))
+  end
+
+  defp paragraph_options(doc, opts) do
+    Theme.options(doc.theme, Keyword.validate!(opts, @paragraph_keys))
   end
 
   @doc group: "Text and tables"
   @doc """
-  Measure a single line in points, including font fallback, kerning,
+  Measure a single line in points with the same `:style` as `text/5`, including font fallback, kerning,
   character spacing and script scaling. Measurement leaves the document unchanged.
 
       iex> Scribex.measure(Scribex.new(), "ABC", font: :courier, size: 10, character_spacing: 1)
@@ -416,7 +481,8 @@ defmodule Scribex do
   """
   @spec measure(t(), String.t(), keyword()) :: number()
   def measure(doc, text, opts \\ []) do
-    style = Layout.style(doc, Keyword.validate!(opts, [:font, :size | @type_keys]))
+    opts = Keyword.validate!(opts, [:style, :font, :size | @type_keys])
+    style = Layout.style(doc, Theme.options(doc.theme, opts))
     text |> Layout.single_line(style) |> Layout.advance(style.size)
   end
 
@@ -450,16 +516,13 @@ defmodule Scribex do
   @doc group: "Text and tables"
   @doc """
   Draw a line with its baseline at y. For centered or right alignment, x is the
-  anchor. Accepts `:opacity` from 0 to 1 and the typography options of `paragraph/3`.
+  anchor. Accepts `:style`, `:opacity` from 0 to 1 and the typography options of `paragraph/3`.
   Justification requires wrapped text.
   """
   @spec text(t(), number(), number(), String.t(), keyword()) :: t()
   def text(doc, x, y, text, opts \\ []) when is_number(x) and is_number(y) do
-    style =
-      Layout.style(
-        doc,
-        Keyword.validate!(opts, [:font, :size, :color, :align, :opacity | @type_keys])
-      )
+    opts = Keyword.validate!(opts, [:style, :font, :size, :color, :align, :opacity | @type_keys])
+    style = Layout.style(doc, Theme.options(doc.theme, opts))
 
     if style.align == :justify, do: raise(ArgumentError, "justification needs a paragraph width")
 
@@ -482,7 +545,7 @@ defmodule Scribex do
         y1,
         x2,
         y2,
-        Layout.color(opts[:color]),
+        Theme.ink(doc.theme, opts[:color]),
         Layout.positive!(opts[:width], :width),
         opts[:dash]
       )
@@ -567,7 +630,7 @@ defmodule Scribex do
 
     stroke =
       cond do
-        opts[:stroke] -> Layout.color(opts[:stroke])
+        opts[:stroke] -> Theme.ink(doc.theme, opts[:stroke])
         fill -> nil
         true -> Layout.color("#18232C")
       end
@@ -667,6 +730,9 @@ defmodule Scribex do
   page. Taller rows continue across pages. Accepts `:font`, `:size`, `:leading`,
   `:color`, `:align`, `:header_font`, `:header_fill` and `:padding`. Cells can
   contain the same styled spans as a paragraph.
+  Use `:style` on the table or its heading to select a theme style. Header
+  and footer font defaults and white header text still apply. Padding can
+  be a named theme gap. Use palette names anywhere a color is accepted.
   Use `:heading` (text, spans, or `{text, paragraph_style_options}`) to keep a
   section title on the page with the header and first row. If the first row is
   too tall, its first fragment stays with the heading. The heading options

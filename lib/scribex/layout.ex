@@ -1,6 +1,6 @@
 defmodule Scribex.Layout do
   @moduledoc false
-  alias Scribex.{Columns, Font, InlineText, Navigation, Page, Typography}
+  alias Scribex.{Columns, Font, InlineText, Navigation, Page, Theme, Typography}
 
   def number(n) when is_integer(n), do: Integer.to_string(n)
   def number(n) when is_float(n), do: :erlang.float_to_binary(n, [:compact, decimals: 5])
@@ -56,7 +56,10 @@ defmodule Scribex.Layout do
   def style(doc, opts) do
     font = Keyword.get(opts, :font, :helvetica)
     size = positive!(Keyword.get(opts, :size, 11), :size)
-    leading = positive!(Keyword.get(opts, :leading, size * 1.4), :leading)
+
+    leading =
+      positive!(Theme.points(doc.theme, Keyword.get(opts, :leading, size * 1.4)), :leading)
+
     if leading < size, do: raise(ArgumentError, "leading must be at least the font size")
     align = Keyword.get(opts, :align, :left)
 
@@ -76,7 +79,7 @@ defmodule Scribex.Layout do
       font: Font.lookup!(doc, font),
       size: size,
       leading: leading,
-      color: color(Keyword.get(opts, :color, "#18232C")),
+      color: Theme.ink(doc.theme, Keyword.get(opts, :color, "#18232C")),
       align: align
     })
   end
@@ -268,7 +271,7 @@ defmodule Scribex.Layout do
   end
 
   def measure_paragraph(doc, text, opts) do
-    {lines, style, _box} = paragraph_layout(doc, text, opts)
+    {lines, style, _box, _reserve} = paragraph_layout(doc, text, opts)
     count = Enum.count(lines, &(&1 != :page_break))
     %{line_count: count, height: count * style.leading}
   end
@@ -276,7 +279,7 @@ defmodule Scribex.Layout do
   defp paragraph_layout(doc, text, opts) do
     style = style(doc, opts)
     box = positive!(Keyword.get(opts, :width, width(doc)), :width)
-    reserve = Keyword.get(opts, :keep_with_next, 0)
+    reserve = Theme.points(doc.theme, Keyword.get(opts, :keep_with_next, 0))
 
     unless is_number(reserve) and reserve >= 0,
       do: raise(ArgumentError, "keep_with_next must be nonnegative points")
@@ -311,12 +314,11 @@ defmodule Scribex.Layout do
           end)
       end
 
-    {lines, style, box}
+    {lines, style, box, reserve}
   end
 
   def paragraph(doc, text, opts) do
-    {lines, style, box} = paragraph_layout(doc, text, opts)
-    reserve = Keyword.get(opts, :keep_with_next, 0)
+    {lines, style, box, reserve} = paragraph_layout(doc, text, opts)
     orphans = Keyword.get(opts, :orphans, 1)
     widows = Keyword.get(opts, :widows, 1)
 
@@ -413,9 +415,11 @@ defmodule Scribex.Layout do
 
     spans
     |> InlineText.logical_lines(fn opts ->
+      opts = Theme.options(doc.theme, opts, [:font, :color | Typography.keys()])
+
       Enum.reduce(opts, Typography.style(doc, opts, base), fn
         {:font, key}, s -> %{s | key: key, font: Font.lookup!(doc, key)}
-        {:color, value}, s -> %{s | color: color(value)}
+        {:color, value}, s -> %{s | color: Theme.ink(doc.theme, value)}
         {:link, target}, s -> %{s | link: Navigation.target!(target)}
         _, s -> s
       end)

@@ -1,6 +1,6 @@
 defmodule Scribex.Page do
   @moduledoc false
-  alias Scribex.Layout
+  alias Scribex.{Layout, Theme}
 
   # Layouts are stored in reverse page order. Keep the physical margins
   # separate from the drawing cursor, which can move between columns.
@@ -10,7 +10,7 @@ defmodule Scribex.Page do
         header: region!(opts[:header], :header),
         footer: region!(opts[:footer], :footer)
       }
-      |> geometry(opts, doc.page_numbers)
+      |> geometry(opts, doc.page_numbers, doc.theme)
 
     overrides = Keyword.validate!(opts[:first_page], [:header, :footer])
 
@@ -37,7 +37,7 @@ defmodule Scribex.Page do
 
   def next(doc, opts) do
     opts = Keyword.validate!(opts, [:size, :orientation, :margin])
-    geometry(following(doc), opts, doc.page_numbers)
+    geometry(following(doc), opts, doc.page_numbers, doc.theme)
   end
 
   def start(doc, layout) do
@@ -46,7 +46,7 @@ defmodule Scribex.Page do
     %{page | layouts: [layout | doc.layouts], left: left, cursor: Layout.body_top(page)}
   end
 
-  defp geometry(layout, opts, numbers) do
+  defp geometry(layout, opts, numbers, theme) do
     {w, h} =
       case Keyword.get_lazy(opts, :size, fn -> {layout.width, layout.height} end) do
         :a4 -> {595.28, 841.89}
@@ -70,6 +70,9 @@ defmodule Scribex.Page do
         {x, y} -> {x, y}
         n -> {n, n}
       end
+
+    mx = Theme.points(theme, mx)
+    my = Theme.points(theme, my)
 
     unless is_number(mx) and is_number(my) and mx >= 0 and my >= 0 and w > 2 * mx and h > 2 * my,
       do: raise(ArgumentError, "margins must leave a positive content area")
@@ -120,10 +123,12 @@ defmodule Scribex.Page do
 
   defp dimensions(page), do: [page.width, page.height, page.left, page.top]
 
-  def numbers(false), do: false
-  def numbers(true), do: numbers([])
+  def numbers(false, _), do: false
+  def numbers(true, theme), do: numbers([], theme)
 
-  def numbers(opts) when is_list(opts) do
+  def numbers(opts, theme) when is_list(opts) do
+    opts = Theme.options(theme, opts, [:font, :size, :color, :align])
+
     opts =
       Keyword.validate!(opts,
         format: "{page} / {total}",
@@ -143,11 +148,11 @@ defmodule Scribex.Page do
       do: raise(ArgumentError, "invalid page number position or alignment")
 
     Layout.positive!(opts[:size], :size)
-    Layout.color(opts[:color])
+    Theme.ink(theme, opts[:color])
     Map.new(opts)
   end
 
-  def numbers(_), do: raise(ArgumentError, "page_numbers must be a boolean or keyword list")
+  def numbers(_, _), do: raise(ArgumentError, "page_numbers must be a boolean or keyword list")
 
   def number(%{page_numbers: false}, _, used, _, _), do: {[], used}
 

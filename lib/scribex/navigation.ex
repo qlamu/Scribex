@@ -1,11 +1,13 @@
 defmodule Scribex.Navigation do
   @moduledoc false
-  alias Scribex.{InlineText, Layout, Page}
+  alias Scribex.{InlineText, Layout, Page, Theme}
 
-  def contents_options(false), do: false
-  def contents_options(true), do: contents_options([])
+  def contents_options(false, _), do: false
+  def contents_options(true, theme), do: contents_options([], theme)
 
-  def contents_options(opts) when is_list(opts) do
+  def contents_options(opts, theme) when is_list(opts) do
+    opts = Theme.options(theme, opts, [:font, :fallback, :size, :leading, :color])
+
     opts =
       Keyword.validate!(opts, [
         :font,
@@ -17,6 +19,7 @@ defmodule Scribex.Navigation do
         indent: 14
       ])
 
+    opts = Keyword.update!(opts, :indent, &Theme.points(theme, &1))
     title!(opts[:title])
 
     unless is_number(opts[:indent]) and opts[:indent] >= 0,
@@ -25,7 +28,7 @@ defmodule Scribex.Navigation do
     opts
   end
 
-  def contents_options(_),
+  def contents_options(_, _),
     do: raise(ArgumentError, "table_of_contents expects a boolean or options")
 
   defp id!("scribex:" <> _),

@@ -11,10 +11,10 @@ Generate PDF 1.4 documents directly in Elixir. Scribex uses Elixir 1.15+ and Erl
 Add [Scribex from Hex](https://hex.pm/packages/scribex) to `deps/0` in your application's `mix.exs` and run `mix deps.get`.
 
 ```elixir
-{:scribex, "~> 1.0.1"}
+{:scribex, "~> 1.0"}
 ```
 
-This constraint accepts patch releases in the 1.0 series. To pin a GitHub release instead, use the following dependency.
+This constraint accepts 1.x releases. Themes require 1.1.0 or later. To pin a GitHub release instead, use the following dependency.
 
 ```elixir
 {:scribex, github: "qlamu/Scribex", tag: "v1.0.0"}
@@ -97,6 +97,47 @@ get "/reports/download", ReportController, :download
 ```
 
 Browsers with a PDF viewer can open the preview inline. For private reports, authorize access before sending the file and choose its path on the server.
+
+## Themes and typography presets
+
+Select a preset with `style: :heading` (22 pt Helvetica Bold), `:body` (11 pt Helvetica) or `:caption` (9 pt Helvetica in muted blue-gray). They work with no setup. Calls without `:style` keep their usual defaults, even if you redefine `:body`.
+
+Pass a theme to `new/1` or `write_stream!/3` to share a palette, spacing scale and text styles throughout a document.
+
+```elixir
+alias Scribex, as: PDF
+
+theme = [
+  colors: [brand: "#196354", ink: {30, 45, 50}],
+  spacing: [small: 6, section: 18],
+  styles: [
+    title: [extends: :heading, color: :brand, leading: 30],
+    copy: [extends: :body, color: :ink, leading: :section],
+    total: [extends: :copy, font: :helvetica_bold]
+  ]
+]
+
+doc =
+  PDF.new(theme: theme)
+  |> PDF.paragraph("Invoice", style: :title)
+  |> PDF.space(:small)
+  |> PDF.paragraph(["Balance due  ", {"€125.00", style: :total}], style: :copy)
+  |> PDF.paragraph("Pay by 15 January", style: :caption, color: :brand)
+
+PDF.write!("invoice.pdf", doc)
+```
+
+- Use keyword lists with unique atom names. A definition replaces a preset of the same name. A style inherits from one parent via `:extends`. Local properties override inherited ones, then explicit call options win. Unknown names and cycles raise `ArgumentError`. Register custom fonts before using a style that needs them.
+- Styles accept `:font`, `:size`, `:leading`, `:align`, `:color` and the [typography options](#typography). Use the same `:style` for `measure/3` and `text/5`, or for `measure_paragraph/3` and `paragraph/3`. Inline spans inherit the surrounding text, apply the inline properties of their selected style, then apply their own options. Size, leading and alignment stay with the paragraph.
+- Tables and table headings accept `:style`. The usual header and footer fonts and white header text still apply. Page numbers and contents entries use the style properties supported by their respective options.
+- Use palette names wherever a color is accepted, including gradient stops and table cells. Use spacing names for margins, `space/2`, `ensure_space/2`, `flow_block/3`, column gaps, table and cell padding, leading, `:keep_with_next` and contents indentation. Spacing values are nonnegative points and must fit the receiving option. For calculations or custom drawing, `PDF.spacing(doc, :small)` returns `6` and `PDF.color(doc, :brand)` returns `"#196354"`.
+
+Run the bundled invoice twice to compare the same items and layout in the Studio and Print themes.
+
+```sh
+mix run examples/invoice.exs studio.pdf
+mix run examples/invoice.exs print.pdf print
+```
 
 ## Layout and graphics
 

@@ -1,12 +1,13 @@
 defmodule Scribex.Table do
   @moduledoc false
-  alias Scribex.{Columns, Layout, Navigation, Page}
+  alias Scribex.{Columns, Layout, Navigation, Page, Theme}
   alias Scribex.Table.Grid
 
   @epsilon 1.0e-8
   @sample_size 50
 
   def draw(doc, specs, rows, opts) do
+    opts = Theme.options(doc.theme, opts)
     columns = Grid.columns(specs, Keyword.get(opts, :align, :left))
     body = Layout.style(doc, opts)
     bold = if is_map(body.font), do: body.key, else: :helvetica_bold
@@ -23,17 +24,19 @@ defmodule Scribex.Table do
       do: raise(ArgumentError, "invalid table borders")
 
     table = %{
+      theme: doc.theme,
       columns: List.to_tuple(columns),
       body: body,
-      padding: Layout.positive!(Keyword.get(opts, :padding, 5), :padding),
+      padding:
+        Layout.positive!(Theme.points(doc.theme, Keyword.get(opts, :padding, 5)), :padding),
       borders: borders,
       border_color:
         if(Keyword.has_key?(opts, :border_color),
-          do: Layout.color(opts[:border_color]),
+          do: Theme.ink(doc.theme, opts[:border_color]),
           else: "0.78 0.81 0.83"
         ),
       border_width: Layout.positive!(Keyword.get(opts, :border_width, 0.5), :border_width),
-      stripes: stripes(opts[:striped])
+      stripes: stripes(doc.theme, opts[:striped])
     }
 
     labels =
@@ -41,7 +44,7 @@ defmodule Scribex.Table do
         Enum.map(columns, & &1.label),
         table,
         header,
-        Layout.color(Keyword.get(opts, :header_fill, "#233C50"))
+        Theme.ink(doc.theme, Keyword.get(opts, :header_fill, "#233C50"))
       )
 
     footer = footer(doc, table, opts, bold)
@@ -65,9 +68,9 @@ defmodule Scribex.Table do
     if state, do: page, else: place(page, [], prepare(page, table, []))
   end
 
-  defp stripes(nil), do: {nil, nil}
-  defp stripes({odd, even}), do: {Layout.color(odd), Layout.color(even)}
-  defp stripes(_), do: raise(ArgumentError, "striped expects a pair of colors")
+  defp stripes(_, nil), do: {nil, nil}
+  defp stripes(theme, {odd, even}), do: {Theme.ink(theme, odd), Theme.ink(theme, even)}
+  defp stripes(_, _), do: raise(ArgumentError, "striped expects a pair of colors")
 
   defp footer(doc, table, opts, bold) do
     if Keyword.has_key?(opts, :footer) and Keyword.has_key?(opts, :footer_rows),
@@ -76,7 +79,7 @@ defmodule Scribex.Table do
     rows = if opts[:footer], do: [opts[:footer]], else: Keyword.get(opts, :footer_rows, [])
     unless is_list(rows), do: raise(ArgumentError, "footer_rows must be a list of rows")
     style = Layout.style(doc, Keyword.put(opts, :font, Keyword.get(opts, :footer_font, bold)))
-    fill = Layout.color(Keyword.get(opts, :footer_fill, "#E9EEF2"))
+    fill = Theme.ink(doc.theme, Keyword.get(opts, :footer_fill, "#E9EEF2"))
     Enum.map(rows, &Grid.single_row(&1, table, style, fill))
   end
 
@@ -121,17 +124,14 @@ defmodule Scribex.Table do
        when (is_binary(text) or is_list(text)) and is_list(opts) do
     opts =
       Keyword.validate!(opts, [
-        :font,
-        :size,
-        :color,
-        :leading,
-        :align,
+        :style,
         :id,
         :bookmark,
-        :level | Scribex.Typography.keys()
+        :level | Theme.keys()
       ])
 
-    style = Layout.style(doc, Keyword.merge([font: :helvetica_bold], opts))
+    opts = Theme.options(doc.theme, opts)
+    style = Layout.style(doc, Keyword.put_new(opts, :font, :helvetica_bold))
     lines = Layout.fixed_lines(text, width, style, doc)
 
     %{

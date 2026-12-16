@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.1.0
+
+- Added optional document themes with named colors, spacing and text styles.
+  Use the heading, body and caption presets or inherit from another style.
+  Explicit options override the selected style in both measurement and drawing.
+- Added `Scribex.color/2` and `Scribex.spacing/2` for custom drawing and layout.
+  Existing documents retain their defaults.
+- Bundled one invoice layout with Studio and Print themes and added both
+  previews to the example gallery.
+
 ## 1.0.1
 
 - Included the README banner in the Hex archive and API reference. Added

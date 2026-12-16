@@ -17,26 +17,12 @@ images, embedded TrueType fonts, navigation, barcodes and both buffered and
 streaming output. The [example gallery](https://qlamu.github.io/Scribex/#examples)
 pairs generated PDFs with their Elixir source.
 
+1.0.1 covered distribution and Phoenix integration. The 1.1.0 themes and
+typography milestone is implemented in this checkout. See the
+[theme guide](README.md#themes-and-typography-presets) and
+[one invoice in two themes](examples/invoice.exs).
+
 ## Next milestones
-
-### 1.0.1 — Distribution
-
-- Verify the Hex archive and HexDocs build, including the README banner,
-  source links and bundled examples. Publish when the release is authorized.
-- Document installation from Hex once available. Keep a working Git
-  installation path and test both in a fresh application.
-- Show how to return an inline PDF and a downloadable report from Phoenix
-  while keeping Phoenix optional for consumers.
-
-### 1.1.0 — Themes and typography
-
-- Add document-level color palettes, spacing scales and named text styles.
-  Include typography presets for headings, body text and captions.
-- Define inheritance and precedence so explicit options override style
-  defaults. Report unknown names and inheritance cycles clearly.
-- Apply the same resolved values to measurement and drawing. Demonstrate two
-  visual treatments of one invoice using the same content and layout.
-  Preserve existing defaults for documents without a theme.
 
 ### 1.2.0 — Composable layouts
 

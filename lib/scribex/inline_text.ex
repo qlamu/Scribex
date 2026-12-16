@@ -43,7 +43,7 @@ defmodule Scribex.InlineText do
 
   defp span!({text, opts}) when is_binary(text) and is_list(opts) do
     unless Keyword.keyword?(opts), do: raise(ArgumentError, "span styles must be a keyword list")
-    {text, Keyword.validate!(opts, [:font, :color, :link | Scribex.Typography.keys()])}
+    {text, Keyword.validate!(opts, [:style, :font, :color, :link | Scribex.Typography.keys()])}
   end
 
   defp span!(_), do: raise(ArgumentError, "expected a string or {text, style_options} span")
