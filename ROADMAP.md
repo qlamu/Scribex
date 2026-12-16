@@ -37,11 +37,16 @@ a pie and a donut with a shared theme, axes, legends and labels.
 a sticky note and an attached timetable. Independent readers check editing,
 rendering and file extraction for both writers.
 
+1.6.0 adds [grapheme-aware fallback and bidirectional layout](README.md#bidirectional-text-and-arabic-shaping).
+The [departures board](examples/multilingual.exs) mixes five writing systems
+with flight numbers. Reader tests compare Hebrew, mixed text and basic Arabic
+shaping to hand-ordered reference lines. Broader Unicode bidi coverage,
+OpenType substitution and mark positioning remain future work.
+
 ## Next milestones
 
 | Target | Focus | First useful outcome |
 | --- | --- | --- |
-| 1.6.0 | Internationalization | Improve Unicode handling and font fallback. Test bidirectional layout and complex script shaping against representative multilingual documents. |
 | 1.7.0 | Accessibility | Preserve reading order and semantic structure in tagged PDFs, including table headers and alternative text for images. |
 
 ## Work across releases

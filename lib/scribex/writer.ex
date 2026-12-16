@@ -713,7 +713,7 @@ defmodule Scribex.Writer do
       Enum.map(Enum.chunk_every(entries, 100), fn group ->
         pairs =
           Enum.map(group, fn {cp, {cid, _, _}} ->
-            ["<", Base.encode16(<<cid::16>>), "> <", utf16_hex(<<cp::utf8>>, false), ">\n"]
+            ["<", Base.encode16(<<cid::16>>), "> <", utf16_hex(Font.source(cp), false), ">\n"]
           end)
 
         [int(length(group)), " beginbfchar\n", pairs, "endbfchar\n"]

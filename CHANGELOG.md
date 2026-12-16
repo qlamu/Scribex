@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.6.0
+
+- Improved font fallback, wrapping and character spacing for graphemes with
+  multiple characters. A font covering the whole grapheme is preferred.
+  This can change line breaks for text with combining marks.
+- Added opt-in `:direction` modes `:auto`, `:ltr` and `:rtl` for mixed text,
+  including Hebrew and basic Arabic with contextual forms and lam-alef
+  ligatures. The default remains `:logical`. Both writers preserve source
+  letters in Unicode mappings. Page numbers now also accept `:fallback`.
+- Bundled a multilingual departures board and licensed DejaVu Sans subset.
+  Added reader checks for shaping, text extraction and visual order.
+
 ## 1.5.0
 
 - Added `Scribex.text_field/5` and `Scribex.checkbox/5` for editable AcroForm

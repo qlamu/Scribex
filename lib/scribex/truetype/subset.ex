@@ -123,11 +123,15 @@ defmodule Scribex.TrueType.Subset do
 
   # Format 12 covers both BMP and supplementary characters, including aliases.
   defp cmap(entries) do
+    # A literal presentation form and a shaped character can use the same
+    # outline with different ToUnicode values. The font cmap needs it once.
+    mapping = Map.new(entries, fn {key, {_, gid, _}} -> {Scribex.Font.display(key), gid} end)
+
     groups =
-      for {cp, {_, gid, _}} <- Enum.sort(entries), into: <<>>, do: <<cp::32, cp::32, gid::32>>
+      for {cp, gid} <- Enum.sort(mapping), into: <<>>, do: <<cp::32, cp::32, gid::32>>
 
     <<0::16, 1::16, 3::16, 10::16, 12::32, 12::16, 0::16, 16 + byte_size(groups)::32, 0::32,
-      length(entries)::32, groups::binary>>
+      map_size(mapping)::32, groups::binary>>
   end
 
   defp assemble(tables) do

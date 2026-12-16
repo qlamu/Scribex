@@ -1,6 +1,6 @@
 defmodule Scribex.Layout do
   @moduledoc false
-  alias Scribex.{Columns, Font, InlineText, Navigation, Page, Theme, Typography}
+  alias Scribex.{Bidi, Columns, Font, InlineText, Navigation, Page, TextLayout, Theme, Typography}
 
   def number(n) when is_integer(n), do: Integer.to_string(n)
   def number(n) when is_float(n), do: :erlang.float_to_binary(n, [:compact, decimals: 5])
@@ -71,6 +71,7 @@ defmodule Scribex.Layout do
     Typography.style(doc, opts, %{
       key: font,
       fallback: [],
+      direction: Bidi.direction!(Keyword.get(opts, :direction, :logical)),
       kerning: false,
       spacing: 0,
       scale: 1,
@@ -89,8 +90,9 @@ defmodule Scribex.Layout do
   def single_line(text, style) do
     case Font.lines(text) do
       [line] ->
-        [glyphs] = wrap(Font.glyphs(line, style), :infinity, [], 0, nil)
-        glyphs
+        {base, units} = TextLayout.prepare(line, style.direction, style)
+        [glyphs] = wrap(units, :infinity, [], 0, nil)
+        TextLayout.visual(glyphs, base)
 
       _ ->
         raise ArgumentError, "use paragraph/3 for multiline text"
@@ -102,12 +104,15 @@ defmodule Scribex.Layout do
 
     text
     |> Font.lines()
-    |> Enum.flat_map(fn line -> wrap_line(Font.glyphs(line, style), max_units, style.align) end)
+    |> Enum.flat_map(fn line ->
+      wrap_line(TextLayout.prepare(line, style.direction, style), max_units, style.align)
+    end)
   end
 
-  defp wrap_line(glyphs, max_units, align) do
+  defp wrap_line({base, glyphs}, max_units, align) do
     [first | rest] = wrap(glyphs, max_units, [], 0, nil)
     lines = [first | trim_blank_continuations(rest)]
+    lines = if is_nil(base), do: lines, else: Enum.map(lines, &TextLayout.visual(&1, base))
     if align == :justify, do: Typography.justify(lines, max_units), else: lines
   end
 
@@ -127,13 +132,17 @@ defmodule Scribex.Layout do
   defp wrap([], _, rev, _, _), do: [Enum.reverse(rev)]
 
   defp wrap([{cp, _, w} = g | rest] = input, limit, rev, used, break) do
-    {adjusted, delta} = Typography.adjust(rev, g)
+    {adjusted, delta} = TextLayout.adjust(rev, g)
     total = used + delta + w
 
     cond do
       limit == :infinity or total <= limit + 1.0e-8 ->
         next_break = if cp == 32 and rev != [], do: {rev, rest}, else: break
         wrap(rest, limit, [g | adjusted], total, next_break)
+
+      rev == [] and match?({_, {_, [_, _ | _]}, _}, g) ->
+        raise ArgumentError,
+              "column is narrower than one grapheme or joined sequence (U+#{Integer.to_string(cp, 16)})"
 
       rev == [] ->
         raise ArgumentError, "column is narrower than one glyph (U+#{Integer.to_string(cp, 16)})"
@@ -436,7 +445,7 @@ defmodule Scribex.Layout do
       end)
     end)
     |> Stream.flat_map(fn {glyphs, ending} ->
-      lines = wrap_line(glyphs, max_units, base.align)
+      lines = wrap_line(TextLayout.prepare(glyphs, base.direction), max_units, base.align)
       if ending == :page, do: lines ++ [:page_break], else: lines
     end)
   end
@@ -454,6 +463,7 @@ defmodule Scribex.Layout do
 
     {doc, _} =
       line
+      |> TextLayout.expand()
       |> Enum.chunk_by(fn {_, {style, _, _}, _} -> style end)
       |> Enum.reduce({doc, x}, fn [{_, {run_style, _, _}, _} | _] = run, {page, x} ->
         right = x + advance(run, style.size)

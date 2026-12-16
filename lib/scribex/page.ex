@@ -127,10 +127,12 @@ defmodule Scribex.Page do
   def numbers(true, theme), do: numbers([], theme)
 
   def numbers(opts, theme) when is_list(opts) do
-    opts = Theme.options(theme, opts, [:font, :size, :color, :align])
+    opts = Theme.options(theme, opts, [:font, :size, :color, :align, :fallback, :direction])
 
     opts =
       Keyword.validate!(opts,
+        fallback: [],
+        direction: :logical,
         format: "{page} / {total}",
         position: :bottom,
         align: :right,
@@ -139,6 +141,7 @@ defmodule Scribex.Page do
         color: "#526473"
       )
 
+    Scribex.Bidi.direction!(opts[:direction])
     format = opts[:format]
 
     unless is_function(format, 2) or (is_binary(format) and String.valid?(format)),

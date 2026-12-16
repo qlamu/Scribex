@@ -30,7 +30,8 @@ defmodule Scribex do
   ## Data and errors
 
   Use UTF-8 text. Built-in fonts use WinAnsi. For additional characters,
-  register a static TrueType font with `register_font/4`. Image and font
+  register a static TrueType font with `register_font/4`. See `paragraph/3`
+  for bidirectional layout and basic Arabic shaping. Image and font
   arguments are file contents. Supply trusted input files.
 
   Each call returns a new document. Always use the returned value. Invalid
@@ -142,7 +143,7 @@ defmodule Scribex do
           | {:circle, number(), number(), number()}
           | {:ellipse, number(), number(), number(), number()}
           | [path_command(), ...]
-  @type_keys Scribex.Typography.keys()
+  @type_keys [:direction | Scribex.Typography.keys()]
   @style_keys [:style | Theme.keys()]
   @paragraph_keys [
     :id,
@@ -205,7 +206,7 @@ defmodule Scribex do
   Set `table_of_contents: true` to prepend linked contents pages based on the
   bookmarks. Pass a keyword list to customize `:title`, `:font`, `:fallback`, `:size`,
   `:leading`, `:color` and `:indent`. Both page numbers and contents accept
-  `:style` and use the properties supported by their respective options.
+  `:style`, `:fallback` and `:direction` (see `paragraph/3`).
 
       iex> page = Scribex.new(size: :letter, margin: {36, 24})
       iex> Scribex.content_width(page)
@@ -557,6 +558,23 @@ defmodule Scribex do
   Paragraphs and spans accept an ordered `:fallback` list of font keys,
   `kerning: true`, `:character_spacing` in points, `underline: true`,
   `strikethrough: true` and `:script` (`:normal`, `:superscript` or `:subscript`).
+  Fallback prefers a single font for a whole grapheme, trying NFC first
+  and then canonical decomposition. Wrapping and tracking leave graphemes intact.
+
+  Set `:direction` to `:auto` for the first strong letter's direction, or
+  choose `:ltr` or `:rtl`. All three reorder mixed Latin, Hebrew and Arabic
+  runs after wrapping. The default `:logical` preserves logical order without
+  shaping. Spans inherit direction. Alignment remains independent.
+
+  Basic Arabic shaping requires a TrueType font covering Arabic Presentation
+  Forms-B. Connected sequences stay together. Lam-alef uses the first letter's
+  style. Explicit bidi embeddings, overrides, isolates and join controls are
+  unsupported, as are general OpenType substitution and mark positioning.
+
+      iex> doc = Scribex.new() |> Scribex.paragraph("Flight 210", direction: :auto)
+      iex> Scribex.measure(doc, "210", direction: :rtl, font: :courier, size: 10)
+      18.0
+
   Set `:size`, `:leading`, `:width` and `:align` on the paragraph. Alignment
   applies to each complete line. Use `align: :justify` to expand word spaces
   on soft wraps. A newline starts a line and a form feed forces
@@ -591,7 +609,7 @@ defmodule Scribex do
   @doc group: "Text and tables"
   @doc """
   Measure a single line in points with the same `:style` as `text/5`, including font fallback, kerning,
-  character spacing and script scaling. Measurement leaves the document unchanged.
+  `:direction`, character spacing and script scaling. Measurement leaves the document unchanged.
 
       iex> Scribex.measure(Scribex.new(), "ABC", font: :courier, size: 10, character_spacing: 1)
       20.0
@@ -634,7 +652,7 @@ defmodule Scribex do
   @doc """
   Draw a line with its baseline at y. For centered or right alignment, x is the
   anchor. Accepts `:style`, `:opacity` from 0 to 1 and the typography options of `paragraph/3`.
-  Justification requires wrapped text.
+  Set `:direction` as in `paragraph/3`. Justification requires wrapped text.
   """
   @spec text(t(), number(), number(), String.t(), keyword()) :: t()
   def text(doc, x, y, text, opts \\ []) when is_number(x) and is_number(y) do
@@ -906,7 +924,8 @@ defmodule Scribex do
   Cells wrap, headers repeat and rows stay together if they fit on a fresh
   page. Taller rows continue across pages. Accepts `:font`, `:size`, `:leading`,
   `:color`, `:align`, `:header_font`, `:header_fill` and `:padding`. Cells can
-  contain the same styled spans as a paragraph.
+  contain the same styled spans as a paragraph. Set `:direction` on the table
+  or override it per cell. Column order stays fixed.
   Use `:style` on the table or its heading to select a theme style. Header
   and footer font defaults and white header text still apply. Padding can
   be a named theme gap. Use palette names anywhere a color is accepted.

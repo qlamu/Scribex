@@ -86,7 +86,7 @@ h3 { font-size: 20px; letter-spacing: -.04em; font-weight: 600; margin: 13px 0 8
 .gallery, .start { padding-block: clamp(60px, 7vw, 105px) }
 .gallery { background: #f2efe7; border-block: 1px solid var(--line) }
 h2 { font-size: clamp(48px, 5.3vw, 74px); line-height: 1.07; letter-spacing: -.055em; margin: 16px 0 28px }
-.tabs { flex-wrap: wrap; gap: 0 28px; font-weight: 500; border-bottom: 1px solid #d8d5ca; margin-bottom: 25px }
+.tabs { flex-wrap: wrap; gap: 0 18px; font-weight: 500; border-bottom: 1px solid #d8d5ca; margin-bottom: 25px }
 .tabs button { padding: 11px 0 15px; border-bottom: 2px solid transparent; margin-bottom: -1px; color: var(--body) }
 .tabs button:hover, .tabs button[aria-pressed=true] { border-color: var(--accent); color: #b63414 }
 .workbench, .start { display: grid; grid-template-columns: 1fr 1fr; gap: 24px }

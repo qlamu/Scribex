@@ -1,6 +1,5 @@
 defmodule Scribex.InlineText do
   @moduledoc false
-  alias Scribex.Font
 
   # Resolve styles once per span. Read graphemes across the joined text so a
   # boundary inside CRLF or a decomposed character cannot change its meaning.
@@ -66,9 +65,9 @@ defmodule Scribex.InlineText do
     {:cont, {Enum.reverse(reversed), ending}, []}
   end
 
-  defp collect({grapheme, style}, reversed) do
-    text = if grapheme == "\t", do: "    ", else: String.normalize(grapheme, :nfc)
+  defp collect({"\t", style}, reversed), do: {:cont, List.duplicate({" ", style}, 4) ++ reversed}
 
-    {:cont, Enum.reverse(Font.glyphs(text, style), reversed)}
+  defp collect({grapheme, style}, reversed) do
+    {:cont, [{String.normalize(grapheme, :nfc), style} | reversed]}
   end
 end

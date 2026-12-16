@@ -46,13 +46,47 @@ defmodule Scribex.Font do
   # line advance, which can include script scaling, spacing and justification.
   def glyphs(text, style) do
     for <<cp::utf8 <- text>> do
-      if cp < 32 or cp in 127..159, do: missing!(cp)
       resolve(cp, style, style.fallback)
     end
   end
 
+  # Prefer one face for the complete grapheme. Try the canonical
+  # decomposition only if no face covers its NFC spelling.
+  def cluster([cp], style) when is_integer(cp) and cp < 128,
+    do: [resolve(cp, style, style.fallback)]
+
+  def cluster(codes, style) do
+    candidates = [{style.key, style.font} | style.fallback]
+
+    complete(candidates, codes, style) || decomposed(candidates, codes, style) ||
+      Enum.map(codes, &resolve(&1, style, style.fallback))
+  end
+
+  defp complete(candidates, codes, style) do
+    Enum.find_value(candidates, fn {key, font} ->
+      if Enum.all?(codes, &glyph(font, display(&1))) do
+        selected = %{style | key: key, font: font}
+        Enum.map(codes, &resolve(&1, selected, []))
+      end
+    end)
+  end
+
+  defp decomposed(_, [{_, _} | _], _), do: nil
+
+  defp decomposed(candidates, codes, style) do
+    parts = codes |> List.to_string() |> String.normalize(:nfd) |> String.to_charlist()
+    if parts != codes, do: complete(candidates, parts, style)
+  end
+
+  def display({cp, _}), do: cp
+  def display(cp), do: cp
+  def source({_, text}), do: text
+  def source(cp), do: <<cp::utf8>>
+
+  defp resolve(cp, _, _) when is_integer(cp) and (cp < 32 or cp in 127..159), do: missing!(cp)
+
   defp resolve(cp, style, fallback) do
-    case glyph(style.font, cp) do
+    case glyph(style.font, display(cp)) do
       {id, width} ->
         {cp, {style, id, width}, width * style.scale}
 
@@ -71,12 +105,17 @@ defmodule Scribex.Font do
     if byte, do: {byte, Metrics.width(font, byte)}
   end
 
+  def missing!({cp, text}) do
+    raise ArgumentError,
+          "font lacks Arabic form U+#{Integer.to_string(cp, 16)} for #{inspect(text)}. Supply a font with Arabic Presentation Forms-B"
+  end
+
   def missing!(cp) do
     hex = cp |> Integer.to_string(16) |> String.pad_leading(4, "0")
     raise ArgumentError, "font cannot represent U+#{hex}"
   end
 
-  # Assign a CID per Unicode scalar, even when two scalars share a glyph.
+  # Keep the source text in the key even when two codes share a glyph.
   def encode(glyphs, font, state) when is_map(font) do
     {codes, state} =
       Enum.map_reduce(glyphs, state, fn {cp, {_, gid, width}, _}, used ->

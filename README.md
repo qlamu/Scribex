@@ -14,10 +14,10 @@ Add [Scribex from Hex](https://hex.pm/packages/scribex) to `deps/0` in your appl
 {:scribex, "~> 1.0"}
 ```
 
-This constraint accepts 1.x releases. Themes require 1.1.0 or later. Containers, rows and grids require 1.2.0 or later. Image fitting and SVG require 1.3.0 or later. Vector charts require 1.4.0 or later. Interactive documents require 1.5.0 or later. To pin a GitHub release instead, use the following dependency.
+This constraint accepts 1.x releases. Themes require 1.1.0 or later. Containers, rows and grids require 1.2.0 or later. Image fitting and SVG require 1.3.0 or later. Vector charts require 1.4.0 or later. Interactive documents require 1.5.0 or later. Bidirectional layout and Arabic shaping require 1.6.0 or later. To pin a GitHub release instead, use the following dependency.
 
 ```elixir
-{:scribex, github: "qlamu/Scribex", tag: "v1.5.0"}
+{:scribex, github: "qlamu/Scribex", tag: "v1.6.0"}
 ```
 
 ### Upgrading to 1.0
@@ -374,7 +374,7 @@ doc =
 ```
 
 - `kerning: true` applies pair adjustments for Helvetica, Times and static TrueType fonts with horizontal format 0 pairs in the classic `kern` table. Courier remains monospaced. OpenType GPOS positioning is unsupported.
-- `character_spacing: 0.5` adds half a point between adjacent glyphs. Negative values tighten the text. A span’s spacing applies after its glyphs, including at a change of style. Lines have no trailing adjustment. Kerning and extra spacing are off by default.
+- `character_spacing: 0.5` adds half a point between adjacent graphemes or joined sequences. Negative values tighten the text. A span’s spacing applies after its glyphs, including at a change of style. Lines have no trailing adjustment. Kerning and extra spacing are off by default.
 - `underline: true` and `strikethrough: true` follow the text color and size. Use `script: :superscript` or `script: :subscript` for raised or lowered text at 70% size. Return to `:normal` to restore the baseline. Leading stays fixed.
 - `align: :justify` distributes extra space between words in wrapped paragraphs and table cells. Each final line, including lines terminated by an explicit newline or form feed, stays left aligned. Nonbreaking spaces keep their width.
 
@@ -403,7 +403,7 @@ PDF.write!("report.pdf", doc)
 - `bookmark: true` uses the paragraph or heading text in the PDF reader’s outline. Pass a string for a shorter title. Start at level 1, increase by one for children, and return to a previous level for a sibling.
 - `PDF.destination(doc, "summary")` and `PDF.bookmark(doc, "Summary", id: "summary")` mark the current cursor directly. IDs are unique, nonempty UTF-8 strings. The `scribex:` prefix is reserved.
 - `link: {:page, 1}` targets the first page of the final document, counting any contents pages. Named links can point forward or backward. Both writers check for duplicate IDs, missing targets and skipped bookmark levels during finalization.
-- `table_of_contents: true` prepends linked entries with final page numbers when bookmarks exist. A keyword list accepts `:title`, `:font`, `:fallback`, `:size`, `:leading`, `:color` and `:indent` in points. Choose fonts that cover the printed titles and page numbers. Bookmark metadata supports Unicode independently of the page font.
+- `table_of_contents: true` prepends linked entries with final page numbers when bookmarks exist. A keyword list accepts `:title`, `:font`, `:fallback`, `:direction`, `:size`, `:leading`, `:color` and `:indent` in points. Choose fonts that cover the printed titles and page numbers. Bookmark metadata supports Unicode independently of the page font.
 
 ### Keeping a section heading with its table
 
@@ -572,7 +572,7 @@ Use positioned drawing functions inside each callback. Text coordinates specify 
 
 ### Page numbering
 
-`page_numbers: true` prints `1 / 10` in the bottom right margin. Pass a keyword list to change `:format`, `:align` (`:left`, `:center`, `:right`), `:position` (`:top` or `:bottom`), `:font`, `:color` and `:size`. Reserve a vertical margin of at least 20 points and twice the number font size. The count includes contents and blank pages.
+`page_numbers: true` prints `1 / 10` in the bottom right margin. Pass a keyword list to change `:format`, `:align` (`:left`, `:center`, `:right`), `:position` (`:top` or `:bottom`), `:font`, `:fallback`, `:direction`, `:color` and `:size`. Reserve a vertical margin of at least 20 points and twice the number font size. The count includes contents and blank pages.
 
 Use the placeholders `{page}` and `{total}` in a template or return a single line from a callback. Return `nil` to omit a label. For example, to skip a cover and number the remaining pages from one, use the following options.
 
@@ -672,17 +672,47 @@ doc =
   |> PDF.paragraph("Athènes · Αθήνα", font: :helvetica, fallback: [:body])
 ```
 
-For each missing glyph, Scribex tries the fonts in `:fallback` in order, then raises with the Unicode code point if none can draw it. The list can contain built-in faces and registered keys. A span may supply its own list. Unused fonts and fonts used only to measure text stay out of the PDF.
+### Graphemes and fallback
+
+Scribex normalizes text to NFC. For each grapheme it tries the primary font, then the keys in `:fallback` in order. A span may supply its own list. If no single font covers the grapheme, Scribex tries its canonical decomposition in one font, then tries the original characters individually. A missing glyph raises `ArgumentError` with its code point. Unused fonts and fonts used only to measure text stay out of the PDF.
+
+A grapheme stays together across line breaks, including when a combining mark starts a new span. Its first character supplies the style. Character spacing applies between graphemes. Combining marks use the font's built-in metrics, so check their placement in your chosen face.
 
 Both writers subset used TrueType fonts at finalization. Each subset includes the outlines needed by composite characters, and a ToUnicode map preserves search and copy even when characters share a glyph. To embed the entire file, use `PDF.register_font(doc, :body, bytes, subset: false)`. Scribex also embeds the full font when its flags prohibit subsetting and rejects restricted embedding.
 
-The reader supports Unicode cmap formats 4 and 12. Text is laid out in logical order with one glyph per NFC-normalized scalar. Scripts requiring contextual shaping or bidirectional layout need a different text-layout engine. OpenType CFF, collections and variable fonts are unsupported.
+### Bidirectional text and Arabic shaping
+
+Pass text in reading order. Set `direction: :auto` to choose a base direction from the first strong letter of each newline-delimited paragraph or cell. A line with no strong letters defaults to left-to-right. Wrapped lines keep the paragraph direction. Use `:rtl` or `:ltr` to set the base explicitly. All three modes reorder mixed runs and shape basic Arabic. The default `:logical` keeps input order and skips contextual shaping.
+
+From the repository root, try the example font with a right-aligned notice.
+
+```elixir
+alias Scribex, as: PDF
+
+doc =
+  PDF.new()
+  |> PDF.register_font(:world, File.read!("examples/DejaVuSans-subset.ttf"))
+  |> PDF.paragraph("رحلة NX 210 إلى القاهرة",
+    font: :world, direction: :auto, align: :right, size: 18
+  )
+  |> PDF.paragraph("Tel Aviv · תל אביב", fallback: [:world], direction: :ltr)
+
+PDF.write!("notice.pdf", doc)
+```
+
+- **Placement** stays physical. Set `:align` separately. Direction leaves table column order, coordinates and margins unchanged. Use the same options for `measure/3` and `text/5`, or for `measure_paragraph/3` and `paragraph/3`.
+- **Styles** can set `:direction` on a paragraph, table, cell, table heading, page number or contents list. Spans share the enclosing direction and retain their own fonts, colors and links. Keep a lam-alef pair in one span because the ligature takes the first letter's style.
+- **Supported text** includes Latin, Greek and Cyrillic mixed with Hebrew or basic Arabic, Western and Arabic-Indic digits, decimal separators and common paired brackets. Resolution uses a subset of the [Unicode bidirectional algorithm](https://www.unicode.org/reports/tr9/). Explicit embeddings, overrides, isolates and join controls raise in bidirectional modes.
+- **Arabic** uses contextual forms for U+0621–U+063A and U+0640–U+064A, including lam-alef ligatures. Supply a static TrueType font with the necessary Arabic Presentation Forms-B in its Unicode cmap. Keep connected letters in the same font. A connected sequence stays together during wrapping. Give it enough width or reduce the size. The PDF maps shaped glyphs to source letters. Readers can differ in the order of mixed text and punctuation when copying or extracting.
+- **Limits** include no general OpenType GSUB/GPOS processing, mark positioning, Indic shaping or emoji sequence composition. The font reader supports Unicode cmap formats 4 and 12 in static TrueType files. OpenType CFF, collections and variable fonts are unsupported. Interactive text fields still use WinAnsi.
+
+Run `mix run examples/multilingual.exs departures.pdf` for the departures board. The bundled DejaVu Sans subset covers the example's scripts and has its own license in `examples/DejaVuSans-LICENSE.txt`.
 
 ## Run the example and tests
 
 Run `mix run examples/page_layouts.exs /tmp/print-run.pdf` for a portrait cover and landscape job list, or `mix run examples/dispatch.exs /tmp/dispatch.pdf` for the two-page dispatch register. Run `mix test` for the regression suite. The small test fonts contain original geometric shapes covering Unicode aliases and BMP/non-BMP mapping.
 
-CI also runs `mix test --include reader` with Python 3, `pypdf`, and Poppler’s `pdftoppm` installed. This checks text extraction, page totals and PNG transparency, and compares rendered pages with full and subset fonts from both writers.
+CI also runs `mix test --include reader` with Python 3, `pypdf`, and Poppler’s `pdftoppm` installed. This checks text extraction, page totals and PNG transparency, and compares rendered pages with full and subset fonts from both writers. The multilingual tests compare shaped pages against hand-ordered visual references.
 
 After running both 10,000-row benchmarks, CI checks generated PDFs with `python3 test/check_pdfs.py tmp`. This uses the test-only Python package `pikepdf` to run libqpdf syntax checks with recovery disabled. You can also pass individual PDF paths.
 

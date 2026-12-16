@@ -1,6 +1,6 @@
 defmodule Scribex.Table.Grid do
   @moduledoc false
-  alias Scribex.{Layout, Theme}
+  alias Scribex.{Bidi, Layout, TextLayout, Theme}
 
   def columns([], _), do: raise(ArgumentError, "table needs at least one column")
 
@@ -87,7 +87,15 @@ defmodule Scribex.Table.Grid do
       case value do
         {text, opts} when is_list(opts) ->
           {text,
-           Keyword.validate!(opts, [:padding, :background, :align, :valign, :colspan, :rowspan])}
+           Keyword.validate!(opts, [
+             :padding,
+             :background,
+             :align,
+             :direction,
+             :valign,
+             :colspan,
+             :rowspan
+           ])}
 
         _ ->
           {value, []}
@@ -112,7 +120,11 @@ defmodule Scribex.Table.Grid do
 
     %{
       text: text,
-      style: %{style | align: alignment!(Keyword.get(opts, :align, align))},
+      style: %{
+        style
+        | align: alignment!(Keyword.get(opts, :align, align)),
+          direction: Bidi.direction!(Keyword.get(opts, :direction, style.direction))
+      },
       padding: padding,
       fill:
         if(Keyword.has_key?(opts, :background),
@@ -152,7 +164,7 @@ defmodule Scribex.Table.Grid do
           acc ->
             lines = Layout.fixed_lines(cell.text, available, %{cell.style | align: :left}, doc)
             {minimum, preferred} = Map.get(acc, cell.column, {0, 0})
-            widths = for line <- lines, {_, {style, _, width}, _} <- line, do: width * style.scale
+            widths = for line <- lines, unit <- line, do: TextLayout.minimum(unit)
             widest = Enum.max(widths, fn -> 0 end)
             minimum = max(minimum, max(1, widest * cell.style.size / 1000) + 2 * cell.padding)
             natural = Enum.max(Enum.map(lines, &Layout.advance(&1, cell.style.size)))

@@ -2,7 +2,7 @@ defmodule Scribex.Theme do
   @moduledoc false
   alias Scribex.Layout
 
-  @keys [:font, :size, :leading, :color, :align | Scribex.Typography.keys()]
+  @keys [:font, :size, :leading, :color, :align, :direction | Scribex.Typography.keys()]
   @presets %{
     heading: [font: :helvetica_bold, size: 22],
     body: [font: :helvetica, size: 11],
@@ -92,6 +92,7 @@ defmodule Scribex.Theme do
   end
 
   defp property(theme, :leading, value), do: Layout.positive!(points(theme, value), :leading)
+  defp property(_, :direction, value), do: Scribex.Bidi.direction!(value)
   defp property(_, :size, value), do: Layout.positive!(value, :size)
   defp property(_, _, value), do: value
 

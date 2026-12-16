@@ -6,12 +6,13 @@ defmodule Scribex.Navigation do
   def contents_options(true, theme), do: contents_options([], theme)
 
   def contents_options(opts, theme) when is_list(opts) do
-    opts = Theme.options(theme, opts, [:font, :fallback, :size, :leading, :color])
+    opts = Theme.options(theme, opts, [:font, :fallback, :size, :leading, :color, :direction])
 
     opts =
       Keyword.validate!(opts, [
         :font,
         :fallback,
+        :direction,
         :size,
         :leading,
         :color,
@@ -20,6 +21,7 @@ defmodule Scribex.Navigation do
       ])
 
     opts = Keyword.update!(opts, :indent, &Theme.points(theme, &1))
+    Scribex.Bidi.direction!(Keyword.get(opts, :direction, :logical))
     title!(opts[:title])
 
     unless is_number(opts[:indent]) and opts[:indent] >= 0,
@@ -185,6 +187,7 @@ defmodule Scribex.Navigation do
     title = [
       font: Keyword.get(opts, :font, :helvetica_bold),
       fallback: Keyword.get(opts, :fallback, []),
+      direction: Keyword.get(opts, :direction, :logical),
       size: style.size * 1.4,
       leading: style.leading * 1.6,
       color: Keyword.get(opts, :color, "#18232C")
