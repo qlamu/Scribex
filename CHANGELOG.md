@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.0.1
+
+- Included the README banner in the Hex archive and API reference. Added
+  checks for the banner and versioned source links alongside the bundled examples.
+- Documented Git and Hex installation, inline PDF previews and
+  file downloads in Phoenix. The public API and runtime dependencies are unchanged.
+
 ## 1.0.0
 
 The first stable API for generating PDFs with Scribex. Applications using the

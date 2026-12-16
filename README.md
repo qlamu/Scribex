@@ -1,6 +1,6 @@
 [![Scribex — Generate PDFs in pure Elixir](assets/scribex.png)](https://qlamu.github.io/Scribex/)
 
-[Visit the Scribex website](https://qlamu.github.io/Scribex/) · [Explore the examples](https://qlamu.github.io/Scribex/#examples) · [API reference](https://qlamu.github.io/Scribex/docs/Scribex.html)
+[Visit the Scribex website](https://qlamu.github.io/Scribex/) · [Explore the examples](https://qlamu.github.io/Scribex/#examples) · [API reference](https://hexdocs.pm/scribex/Scribex.html)
 
 Generate PDF 1.4 documents directly in Elixir. Scribex uses Elixir 1.15+ and Erlang/OTP, including the built-in zlib compressor. Your application needs no runtime dependencies, native extensions, network calls or external renderer to generate PDFs.
 
@@ -8,7 +8,13 @@ Generate PDF 1.4 documents directly in Elixir. Scribex uses Elixir 1.15+ and Erl
 
 ## Installation
 
-Add the tagged GitHub version to the dependencies in your application's `mix.exs` and run `mix deps.get`.
+Add [Scribex from Hex](https://hex.pm/packages/scribex) to `deps/0` in your application's `mix.exs` and run `mix deps.get`.
+
+```elixir
+{:scribex, "~> 1.0.1"}
+```
+
+This constraint accepts patch releases in the 1.0 series. To pin a GitHub release instead, use the following dependency.
 
 ```elixir
 {:scribex, github: "qlamu/Scribex", tag: "v1.0.0"}
@@ -43,6 +49,54 @@ PDF.write!("devis.pdf", doc)
 The original `PDF.render(text)` and `PDF.write!(path, text)` APIs produce A4 text in Courier with 75 columns and 50 lines per page. Blank lines, explicit form feeds, accent normalization and four-space tabs are supported.
 
 Keep the document returned by each call. Invalid options, unsupported characters and impossible layouts raise `ArgumentError`. Forward links, font embedding and repeating region callbacks are finalized when writing or rendering, so handle failures around the entire pipeline. File operations can raise `File.Error`. For a destination that must survive a failed build, use `write_stream!/3`.
+
+## Serving PDFs with Phoenix
+
+In a Phoenix application, use [`send_download/3`](https://hexdocs.pm/phoenix/Phoenix.Controller.html#send_download/3) for both previews and attachments. Phoenix stays in your application’s dependencies. Scribex works without it.
+
+For a downloadable report, generate the bundled print schedule once from your application root. The example uses `Scribex.write_stream!/3` so the controller can send the finished file without loading it into a binary.
+
+```sh
+mkdir -p priv/reports
+mix run deps/scribex/examples/page_layouts.exs priv/reports/schedule.pdf
+```
+
+Replace `MyAppWeb` and `:my_app` with your web module and OTP application name.
+
+```elixir
+defmodule MyAppWeb.ReportController do
+  use MyAppWeb, :controller
+
+  def preview(conn, _params) do
+    pdf = Scribex.new() |> Scribex.paragraph("Print schedule") |> Scribex.render()
+
+    send_download(conn, {:binary, pdf},
+      filename: "preview.pdf",
+      content_type: "application/pdf",
+      disposition: :inline
+    )
+  end
+
+  def download(conn, _params) do
+    path = Application.app_dir(:my_app, "priv/reports/schedule.pdf")
+
+    send_download(conn, {:file, path},
+      filename: "schedule.pdf",
+      content_type: "application/pdf",
+      disposition: :attachment
+    )
+  end
+end
+```
+
+Add these routes inside your router’s `scope "/", MyAppWeb` block.
+
+```elixir
+get "/reports/preview", ReportController, :preview
+get "/reports/download", ReportController, :download
+```
+
+Browsers with a PDF viewer can open the preview inline. For private reports, authorize access before sending the file and choose its path on the server.
 
 ## Layout and graphics
 
@@ -423,9 +477,19 @@ After running both 10,000-row benchmarks, CI checks generated PDFs with `python3
 
 ## Local documentation and packaging
 
-Run `mix deps.get --only docs` and `mix docs --warnings-as-errors` to generate the guide and API reference in `doc/index.html`. Only the documentation environment uses ExDoc. Run `mix hex.build` to build the distribution archive locally.
+Build the guide, API reference and Hex archive locally from the repository root. Only the documentation environment uses ExDoc.
 
-To check the archive, run `elixir test/check_package.exs scribex-1.0.0.tar`. This compiles the packaged source offline in a fresh Mix environment and runs both bundled examples. It writes the resulting PDFs to a new directory under `tmp/`.
+```sh
+mix deps.get --only docs --check-locked
+mix docs --warnings-as-errors
+mkdir -p tmp
+mix hex.build --output tmp/scribex.tar
+elixir test/check_package.exs tmp/scribex.tar doc
+```
+
+The check compares the README banner and source links in the generated docs with the archive. It compiles the packaged source offline in a fresh Mix environment and runs both examples under `tmp/`. Omit `doc` to check only the archive.
+
+Source links default to the matching Git tag. To build and check docs against a specific Git commit, export `SCRIBEX_SOURCE_REF` with that commit’s SHA before running the commands above. The website links to the commit it was built from.
 
 ## License
 

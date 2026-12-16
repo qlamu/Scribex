@@ -1,7 +1,7 @@
 defmodule Scribex.MixProject do
   use Mix.Project
 
-  @version "1.0.0"
+  @version "1.0.1"
   @source_url "https://github.com/qlamu/Scribex"
 
   def project do
@@ -15,7 +15,10 @@ defmodule Scribex.MixProject do
       source_url: @source_url,
       package: [
         licenses: ["MIT"],
-        links: %{"GitHub" => @source_url, "Changelog" => @source_url <> "/blob/main/CHANGELOG.md"},
+        links: %{
+          "GitHub" => @source_url,
+          "Changelog" => "https://hexdocs.pm/scribex/changelog.html"
+        },
         files:
           ~w(lib/**/*.ex examples/*.exs assets/scribex.png mix.exs .formatter.exs README.md CHANGELOG.md LICENSE)
       ],
@@ -24,7 +27,7 @@ defmodule Scribex.MixProject do
         main: "readme",
         assets: %{"assets" => "assets"},
         extras: [{"README.md", title: "Scribex"}, "CHANGELOG.md", "LICENSE"],
-        source_ref: "v#{@version}"
+        source_ref: System.get_env("SCRIBEX_SOURCE_REF", "v#{@version}")
       ]
     ]
   end

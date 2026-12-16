@@ -31,7 +31,7 @@ jobs:
           mix deps.get --only docs --check-locked
           mix docs --warnings-as-errors
           mix hex.build --output tmp/scribex.tar
-          elixir test/check_package.exs tmp/scribex.tar
+          elixir test/check_package.exs tmp/scribex.tar doc
       - name: Benchmark both writers
         run: |
           mix run bench/large_table.exs buffered tmp/buffered.pdf 10000

@@ -4,7 +4,7 @@ cd "$(dirname "$0")/.."
 out=tmp/site
 mkdir -p "$out/samples"
 cp website/public/* "$out/"
-mix docs --warnings-as-errors --formatter html --output "$out/docs"
+SCRIBEX_SOURCE_REF="${GITHUB_SHA:-main}" mix docs --warnings-as-errors --formatter html --output "$out/docs"
 for script in website/samples/*.exs examples/page_layouts.exs; do
   name=$(basename "$script" .exs)
   base="$out/samples/$name"

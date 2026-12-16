@@ -1,5 +1,11 @@
 # Run with elixir, outside Mix, against a locally built release archive.
-[archive] = System.argv()
+{archive, docs} =
+  case System.argv() do
+    [archive] -> {archive, nil}
+    [archive, docs] -> {archive, docs}
+    _ -> raise "usage: elixir test/check_package.exs ARCHIVE [DOC_DIR]"
+  end
+
 archive = Path.expand(archive)
 root = Path.expand("tmp")
 File.mkdir_p!(root)
@@ -13,6 +19,8 @@ File.mkdir!(dir)
 unless metadata =~ ~r/\{<<"requirements">>,\s*\[\]\}\./,
   do: raise("unexpected package dependencies")
 
+[_, version] = Regex.run(~r/\{<<"version">>,\s*<<"([^"]+)">>\}\./, metadata)
+
 :ok = :erl_tar.extract({:binary, contents}, [:compressed, cwd: String.to_charlist(dir)])
 
 for path <-
@@ -20,10 +28,41 @@ for path <-
   unless File.regular?(Path.join(dir, path)), do: raise("missing package file #{path}")
 end
 
+if docs do
+  ref = System.get_env("SCRIBEX_SOURCE_REF", "v#{version}")
+  banner = "assets/scribex.png"
+  png = File.read!(Path.join(dir, banner))
+  <<137, "PNG\r\n", 26, 10, _::binary>> = png
+
+  unless File.read!(Path.join(docs, banner)) == png and
+           File.read!(Path.join(docs, "readme.html")) =~ ~s(src="#{banner}") do
+    raise "documentation does not display the packaged README banner"
+  end
+
+  for {page, source} <- [
+        {"readme", "README.md"},
+        {"changelog", "CHANGELOG.md"},
+        {"license", "LICENSE"},
+        {"Scribex", "lib/scribex.ex"},
+        {"Scribex.Code128", "lib/scribex/code128.ex"},
+        {"Scribex.QRCode", "lib/scribex/qr_code.ex"}
+      ] do
+    html = File.read!(Path.join(docs, page <> ".html"))
+    url = "https://github.com/qlamu/Scribex/blob/#{ref}/#{source}#L1"
+
+    unless File.regular?(Path.join(dir, source)) and html =~ ~s(href="#{url}") do
+      raise "expected #{page}.html to link to packaged source at #{url}"
+    end
+  end
+
+  IO.puts("Verified README banner and source links for Scribex #{version}")
+end
+
 File.cd!(dir, fn ->
   System.put_env("HEX_OFFLINE", "1")
   System.put_env("MIX_INSTALL_DIR", Path.join(dir, "_install"))
   Mix.install([{:scribex, path: dir}])
+  ^version = to_string(Application.spec(:scribex, :vsn))
 
   for example <- ["dispatch", "page_layouts"] do
     output = Path.join(dir, "#{example}.pdf")
