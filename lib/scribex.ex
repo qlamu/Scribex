@@ -797,6 +797,46 @@ defmodule Scribex do
     Scribex.SVG.draw(doc, x, y, bytes, width, opts)
   end
 
+  @doc group: "Drawing"
+  @doc """
+  Draw a vector chart at the top-left point `{x, y}` without moving the cursor.
+  Supply `:width` and `:height` in points, including the legend and axes.
+  Use `flow_block/3` to reserve the height in flowing content.
+
+  Pass a nonempty list of `{label, value}` pairs. Bar, line and area charts
+  also accept `{series_name, values}` pairs with a shared `:categories` list.
+  Provide one number per category in order. Bars are grouped, lines and
+  translucent areas overlap. The scale always includes zero. Pie and donut
+  charts require nonnegative values with a positive total.
+
+  * `:colors` is a cycling palette of 1–32 RGB colors or theme names,
+    one per series or slice. The default palette has six colors.
+  * `:style` selects a theme text style (default `:caption`). The chart sets
+    alignment and chooses contrasting text for slice percentages.
+  * `:labels` shows category names or rounded slice percentages where they
+    fit (default `true`). `:legend` shows the color key for named series
+    and slices (default `true` for those inputs, unavailable otherwise).
+  * For bar, line and area charts, `:axes` shows the numeric scale and
+    horizontal grid (default `true`). `:grid_color` defaults to `"#CCD6DA"`.
+
+  See [native vector charts](readme.html#native-vector-charts) for limits.
+  Invalid data or a box too small for the layout raises `ArgumentError`.
+
+      iex> data = [{"Jan", 7}, {"Feb", 12}, {"Mar", 9}]
+      iex> doc = Scribex.chart(Scribex.new(), 48, 48, :bar, data, width: 240, height: 140)
+      iex> Scribex.remaining_height(doc) == Scribex.remaining_height(Scribex.new())
+      true
+  """
+  @spec chart(
+          t(),
+          number(),
+          number(),
+          :bar | :line | :area | :pie | :donut,
+          [{String.t(), number()}] | [{String.t(), [number()]}],
+          keyword()
+        ) :: t()
+  def chart(doc, x, y, type, data, opts), do: Scribex.Chart.draw(doc, x, y, type, data, opts)
+
   @doc group: "Text and tables"
   @doc """
   Flow a table from the current cursor. Columns are `{label, width}` pairs,

@@ -14,10 +14,10 @@ Add [Scribex from Hex](https://hex.pm/packages/scribex) to `deps/0` in your appl
 {:scribex, "~> 1.0"}
 ```
 
-This constraint accepts 1.x releases. Themes require 1.1.0 or later. Containers, rows and grids require 1.2.0 or later. Image fitting and SVG require 1.3.0 or later. To pin a GitHub release instead, use the following dependency.
+This constraint accepts 1.x releases. Themes require 1.1.0 or later. Containers, rows and grids require 1.2.0 or later. Image fitting and SVG require 1.3.0 or later. Vector charts require 1.4.0 or later. To pin a GitHub release instead, use the following dependency.
 
 ```elixir
-{:scribex, github: "qlamu/Scribex", tag: "v1.3.0"}
+{:scribex, github: "qlamu/Scribex", tag: "v1.4.0"}
 ```
 
 ### Upgrading to 1.0
@@ -207,6 +207,50 @@ Run `mix run examples/svg.exs svg.pdf` to see the same mark at three sizes. For 
 - Set `fill` and `stroke` to `#RGB`, `#RRGGBB`, `black`, `white`, `none` or `currentColor`. The default fill and current color are black. Stroke defaults to none. Presentation attributes inherit from the root and groups, including `fill-rule` (nonzero or evenodd), `stroke-width`, `stroke-linecap` (butt, round, square), `stroke-linejoin` (miter, round, bevel), `fill-opacity` and `stroke-opacity` (0 to 1).
 - Unsupported input raises `ArgumentError`. Omit text, CSS, filters, gradients, masks, embedded images, references, DTDs and XML entities. Scribex never fetches external resources. Ordinary XML comments and an optional XML 1.0 UTF-8 declaration are accepted. IDs are ignored.
 - Limits per SVG are 256 KiB, 1,024 elements, 12 levels including the root and 32 attributes per element. Numeric lists and paths allow 16,384 tokens per attribute. Numbers may use up to 32 bytes and an absolute value of 1,000,000. Root dimensions, viewBox sizes and absolute scale factors must be at least 0.00001.
+
+### Native vector charts
+
+Use `chart/6` for `:bar`, `:line`, `:area`, `:pie` and `:donut` charts. Supply a top-left position and a box in points. The box includes labels and a legend when present. Both writers draw PDF paths and searchable text. Charts leave the cursor in place.
+
+```elixir
+alias Scribex, as: PDF
+
+theme = [colors: [shops: "#12716A", online: "#CE4A25"]]
+orders = [{"Shops", [42, 48, 65]}, {"Online", [32, 29, 42]}]
+
+doc =
+  PDF.new(theme: theme)
+  |> PDF.chart(48, 48, :bar, orders,
+    categories: ["Jan", "Feb", "Mar"],
+    colors: [:shops, :online],
+    width: 320, height: 180
+  )
+  |> PDF.chart(48, 260, :donut, [{"Shops", 65}, {"Online", 42}],
+    colors: [:shops, :online], width: 200, height: 180
+  )
+
+PDF.write!("orders.pdf", doc)
+```
+
+For a single series, pass `{label, value}` pairs in display order. To place the chart in a column or a container and move it intact when space runs out, reserve its height with `flow_block/3`.
+
+```elixir
+PDF.write_stream!("trend.pdf", fn doc ->
+  PDF.flow_block(doc, 150, fn page, x, y ->
+    PDF.chart(page, x, y, :line, [{"Jan", 42}, {"Feb", 48}, {"Mar", 65}],
+      width: PDF.content_width(page), height: 150
+    )
+  end)
+end)
+```
+
+- **Bar, line and area** charts use equally spaced categories and a shared scale that includes zero. For comparisons, use named series and supply one number per category as in the bar example. Bars sit side by side. Lines and translucent areas overlap. Use `axes: false` to hide the numeric scale and grid or set `:grid_color` to change the grid.
+- **Pie and donut** charts take nonnegative values with a positive total. Slices run clockwise from the top. Zero values keep their legend entries. The donut center is transparent.
+- **Colors and text** come from a cycling list of 1–32 colors (six by default) and a theme `:style` (default `:caption`). Pass theme color names, hex strings or RGB tuples. Each series or slice takes one color. Slice percentages use black or white for contrast.
+- **Labels and legends** are measured before placement. Scribex skips crowded category names and omits rounded percentages that cannot fit a slice. Use `labels: false` to hide both kinds of labels. Named series and slices include a wrapping legend unless you pass `legend: false`.
+- **Limits** are 1,024 categories and 12 series, or 32 slices. Each chart needs a nonempty list. Use single-line UTF-8 labels of 1–128 bytes, and numbers that are zero or have absolute values between 1e-12 and 1e12 inclusive. Coordinates and dimensions are limited to one billion points in magnitude. Invalid input and boxes too small for the plot or legend raise `ArgumentError`.
+
+Run `mix run examples/charts.exs charts.pdf` to generate a one-page report with all five chart types.
 
 ### Measuring and keeping content together
 

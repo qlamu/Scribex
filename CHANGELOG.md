@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.4.0
+
+- Added `Scribex.chart/6` for native vector bar, line, area, pie and donut
+  charts in both writers. Charts support theme colors and text styles,
+  automatic scales, category labels, slice percentages and wrapping legends.
+- Added a half-year report with all five chart types to the package and
+  example gallery.
+
 ## 1.3.0
 
 - Added `Scribex.image/6` for proportional JPEG and PNG fitting with
