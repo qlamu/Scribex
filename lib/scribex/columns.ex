@@ -86,23 +86,23 @@ defmodule Scribex.Columns do
 
   # Each callback starts at the same cursor. Lay it out once on detached
   # pages, carrying resource assignments forward, then merge by page number.
-  defp independent(doc, weights, callbacks, gap) do
-    unless weights != [] and Enum.all?(weights, &(is_number(&1) and &1 > 0)),
+  def independent(doc, weights, callbacks, gap, valign \\ :top, unit \\ nil) do
+    unless is_list(weights) and weights != [] and Enum.all?(weights, &(is_number(&1) and &1 > 0)),
       do: raise(ArgumentError, "column weights must be positive numbers")
 
     unless length(weights) == length(callbacks) and Enum.all?(callbacks, &is_function(&1, 1)),
       do: raise(ArgumentError, "expected one callback per column")
 
-    unit = available(doc, length(weights), gap) / Enum.sum(weights)
-    initial = {doc, doc.left, %{}, {doc.page_index, doc.cursor}}
+    unit = unit || available(doc, length(weights), gap) / Enum.sum(weights)
+    initial = {doc, doc.left, [], {doc.page_index, doc.cursor}}
 
-    {state, _, pages, {last, cursor}} =
+    {state, _, cells, {last, cursor}} =
       Enum.zip(weights, callbacks)
-      |> Enum.reduce(initial, fn {weight, callback}, {state, x, pages, deepest} ->
+      |> Enum.reduce(initial, fn {weight, callback}, {state, x, cells, deepest} ->
         width = unit * weight
 
         blank = %{
-          %{Layout.copy_resources(doc, state) | marks: state.marks, targets: state.targets}
+          %{Layout.copy_resources(doc, state) | marks: [], targets: state.targets}
           | left: x,
             cursor: doc.cursor,
             page_index: doc.page_index,
@@ -113,20 +113,49 @@ defmodule Scribex.Columns do
         }
 
         column = run(blank, %{token: make_ref(), width: width}, callback)
-        pages = merge_pages(column, pages)
-        {column, x + width + gap, pages, max(deepest, {column.page_index, column.cursor})}
+        cell = Map.take(column, [:page_index, :cursor, :ops, :links, :marks, :finished])
+
+        {column, x + width + gap, [cell | cells],
+         max(deepest, {column.page_index, column.cursor})}
       end)
 
-    page = %{Layout.copy_resources(doc, state) | marks: state.marks, targets: state.targets}
+    page = %{Layout.copy_resources(doc, state) | targets: state.targets}
+    cells = Enum.reverse(cells)
 
-    page =
-      Enum.reduce(doc.page_index..last, page, fn index, page ->
-        page = if index == doc.page_index, do: page, else: Layout.new_page(page)
-        {ops, links} = Map.fetch!(pages, index)
-        %{page | ops: ops ++ page.ops, links: links ++ page.links}
+    if last == doc.page_index and valign != :top do
+      Enum.reduce(cells, page, fn cell, page ->
+        slack = cursor - cell.cursor
+        shift = if valign == :middle, do: -slack / 2, else: -slack
+        Layout.place_content(page, cell, 0, shift)
       end)
+    else
+      merge(page, cells, last)
+    end
+    |> Map.put(:cursor, cursor)
+  end
 
-    %{page | cursor: cursor}
+  defp merge(doc, cells, last) do
+    pages = Enum.reduce(cells, %{}, &merge_pages/2)
+    marks = cells |> Enum.reverse() |> Enum.flat_map(& &1.marks)
+
+    # A row's enclosing container places each page separately, translating
+    # only that page's destinations. Ordinary columns keep callback order.
+    {doc, by_page} =
+      if match?(%{container: _}, doc.columns),
+        do: {doc, Enum.group_by(marks, & &1.page)},
+        else: {%{doc | marks: marks ++ doc.marks}, %{}}
+
+    Enum.reduce(doc.page_index..last, doc, fn index, page ->
+      page = if index == doc.page_index, do: page, else: Layout.new_page(page)
+      {ops, links} = Map.fetch!(pages, index)
+
+      %{
+        page
+        | ops: ops ++ page.ops,
+          links: links ++ page.links,
+          marks: Map.get(by_page, index, []) ++ page.marks
+      }
+    end)
   end
 
   defp merge_pages(column, pages) do

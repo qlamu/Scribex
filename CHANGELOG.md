@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.2.0
+
+- Added `Scribex.container/3`, `Scribex.row/3` and `Scribex.grid/4` with
+  automatic height measurement, nesting, padding, alignment, backgrounds,
+  borders and rounded corners. Layouts support theme colors and spacing.
+- Short containers and rows move intact. Taller ones repeat their frames
+  across pages. Each callback runs once, including with streamed tables.
+- Added a themed sales report with summary cards, repeating headers and
+  matching buffered and streaming examples.
+
 ## 1.1.0
 
 - Added optional document themes with named colors, spacing and text styles.

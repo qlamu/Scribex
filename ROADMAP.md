@@ -17,23 +17,13 @@ images, embedded TrueType fonts, navigation, barcodes and both buffered and
 streaming output. The [example gallery](https://qlamu.github.io/Scribex/#examples)
 pairs generated PDFs with their Elixir source.
 
-1.0.1 covered distribution and Phoenix integration. The 1.1.0 themes and
-typography milestone is implemented in this checkout. See the
-[theme guide](README.md#themes-and-typography-presets) and
-[one invoice in two themes](examples/invoice.exs).
+1.0.1 covered distribution and Phoenix integration. 1.1.0 introduced
+[themes and typography](README.md#themes-and-typography-presets).
+The 1.2.0 [composable layouts](README.md#containers-rows-and-grids) milestone
+is implemented in this checkout. The [sales report](examples/report.exs)
+combines nested summary cards and a multi-page table in both writers.
 
 ## Next milestones
-
-### 1.2.0 — Composable layouts
-
-- Build on existing flow blocks, columns and components. Add containers,
-  rows and grids with padding, alignment, backgrounds, borders and corner radii.
-- Support nesting and automatic height measurement. Define how a container
-  moves to the next page or splits when it exceeds a full page.
-- Demonstrate a themed report with summary cards and a multi-page table.
-  Check both writers for matching layout, repeating headers and page breaks.
-
-## Later 1.x proposals
 
 | Target | Focus | First useful outcome |
 | --- | --- | --- |

@@ -14,10 +14,10 @@ Add [Scribex from Hex](https://hex.pm/packages/scribex) to `deps/0` in your appl
 {:scribex, "~> 1.0"}
 ```
 
-This constraint accepts 1.x releases. Themes require 1.1.0 or later. To pin a GitHub release instead, use the following dependency.
+This constraint accepts 1.x releases. Themes require 1.1.0 or later. Containers, rows and grids require 1.2.0 or later. To pin a GitHub release instead, use the following dependency.
 
 ```elixir
-{:scribex, github: "qlamu/Scribex", tag: "v1.0.0"}
+{:scribex, github: "qlamu/Scribex", tag: "v1.2.0"}
 ```
 
 ### Upgrading to 1.0
@@ -173,6 +173,44 @@ doc =
 - `keep_together/2` lays out its callback once against a fresh page body, then places the group at the current cursor if it fits. Use `flow_block/3` for positioned graphics inside a group. Explicit page breaks and groups taller than the body raise `ArgumentError`.
 - For a single paragraph, `keep_together: true` requires the entire paragraph to fit on one page. Give a heading `keep_with_next: 28` to leave 28 points below its last line. Combine both options for a wrapped heading.
 - Set `orphans: 2, widows: 2` to request at least two lines before and after each automatic paragraph break. Both default to 1. Scribex relaxes these minima when they cannot fit on a full page. Form feeds force breaks.
+
+### Containers, rows and grids
+
+Use `container/3` for one measured section, `row/3` for side-by-side callbacks and `grid/4` for a list of callbacks arranged in equal-width cells. They nest, and each callback runs once. Here a row sits above a grid of cards.
+
+```elixir
+alias Scribex, as: PDF
+
+cards =
+  for {label, value} <- [{"Orders", "82"}, {"Units", "215"}, {"Returns", "3"}] do
+    fn cell ->
+      PDF.container(cell, [padding: 10, background: "#E2F3EA", border: "#B7D6C9", radius: 6], fn box ->
+        box
+        |> PDF.paragraph(label, style: :caption)
+        |> PDF.paragraph(value, style: :heading)
+      end)
+    end
+  end
+
+doc =
+  PDF.new()
+  |> PDF.row([
+    &PDF.paragraph(&1, "Monthly orders", style: :heading),
+    &PDF.paragraph(&1, "October", align: :right)
+  ], widths: [2, 1], valign: :middle)
+  |> PDF.space(12)
+  |> PDF.grid(3, cards, gap: 8)
+
+PDF.write!("orders.pdf", doc)
+```
+
+- **Frame.** A box uses the available width. Set `:width` in points and `:align` to `:left` (default), `:center` or `:right` to place a narrower box. The border occupies `:border_width` points (default 1) inside the box. Padding defaults to zero and accepts a single value or `{horizontal, vertical}`. Use theme colors for `:background` and `:border`, and spacing names for padding, gaps and `:radius`. Rounded corners are capped at half the shorter side and do not clip the contents.
+- **Cells.** Row widths are positive relative weights, equal by default. A row is as tall as its tallest cell. Use `:valign` with `:top` (default), `:middle` or `:bottom` for shorter cells. The grid applies frame options to each row. Wrap individual cells in containers to style them separately. The last row keeps the same cell widths. The horizontal `:gap` defaults to 8 points. Grid `:row_gap` defaults to the same value and is skipped at a page break.
+- **Flow.** `content_width/1` and paragraph measurement use the inner width. Positioned drawing adds no height. Use `flow_block/3` to reserve space for a component. You can place these layouts inside columns. Use rows and grids for nested cells, and change page geometry outside the callbacks.
+- **Page breaks.** Each container or grid row moves intact to the next suitable column or page if it fits there. An oversized box starts on a fresh body, splits at normal flow breaks and repeats its frame and padding. A larger first page can use its remaining space. Each nonfinal fragment fills the body. The last fragment ends after its content and padding. Multi-page rows use top alignment.
+- **Streaming.** A container forwards completed fragments to its parent as it goes. Side-by-side cells buffer one entire row, including any continuation pages. Keep long tables outside a row to let the streaming writer flush completed pages.
+
+Run `mix run examples/report.exs report.pdf` for the themed two-page sales report. Append `buffered` to generate it with the buffered writer.
 
 ### Multi-column layout
 
@@ -528,7 +566,7 @@ mix hex.build --output tmp/scribex.tar
 elixir test/check_package.exs tmp/scribex.tar doc
 ```
 
-The check compares the README banner and source links in the generated docs with the archive. It compiles the packaged source offline in a fresh Mix environment and runs both examples under `tmp/`. Omit `doc` to check only the archive.
+The check compares the README banner and source links in the generated docs with the archive. It compiles the packaged source offline in a fresh Mix environment and runs the bundled examples under `tmp/`. Omit `doc` to check only the archive.
 
 Source links default to the matching Git tag. To build and check docs against a specific Git commit, export `SCRIBEX_SOURCE_REF` with that commit’s SHA before running the commands above. The website links to the commit it was built from.
 

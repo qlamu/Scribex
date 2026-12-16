@@ -29,6 +29,8 @@ defmodule Scribex.Layout do
   def new_page(%{group: group}, _) when not is_nil(group),
     do: raise(ArgumentError, "keep_together group must fit on one page without page breaks")
 
+  def new_page(%{columns: %{container: _}} = doc, []), do: Scribex.Container.next(doc)
+
   def new_page(doc, opts) do
     layout = Page.next(doc, opts)
     doc |> finish_page() |> Page.start(layout) |> Columns.reset()
@@ -237,9 +239,23 @@ defmodule Scribex.Layout do
 
     height = group.cursor - top
     page = ensure_room(doc, height)
-    shift = top - page.cursor
-    dx = page.left - doc.left
+    place(page, group, page.left - doc.left, top - page.cursor, height)
+  end
 
+  # PDF operations use a translation matrix. Annotations and destinations
+  # live outside the content stream and need the same offset explicitly.
+  def place(page, group, dx, shift, height) do
+    page = %{
+      copy_resources(page, group)
+      | component_refs: group.component_refs,
+        targets: group.targets,
+        cursor: page.cursor + height
+    }
+
+    place_content(page, group, dx, shift)
+  end
+
+  def place_content(page, group, dx, shift) do
     links =
       Enum.map(group.links, fn {target, [x, y, right, bottom]} ->
         {target, [x + dx, y + shift, right + dx, bottom + shift]}
@@ -250,14 +266,7 @@ defmodule Scribex.Layout do
         %{mark | page: page.page_index, top: mark.top + shift, left: mark.left + dx}
       end)
 
-    page = %{
-      copy_resources(page, group)
-      | marks: marks ++ page.marks,
-        component_refs: group.component_refs,
-        targets: group.targets,
-        links: links ++ page.links,
-        cursor: page.cursor + height
-    }
+    page = %{page | marks: marks ++ page.marks, links: links ++ page.links}
 
     op(page, [
       "q 1 0 0 1 ",

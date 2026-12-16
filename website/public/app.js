@@ -55,7 +55,7 @@ function preview(number) {
   page = number;
   const id = selected.dataset.id;
   const invoice = id === "invoice";
-  const count = invoice || ["journal", "page_layouts"].includes(id) ? 2 : 1;
+  const count = invoice || ["journal", "page_layouts", "report"].includes(id) ? 2 : 1;
   const sample = invoice && page === 2 ? "invoice-print" : id;
   const label = invoice ? ["Studio", "Print"][page - 1] + " theme" : page + " / " + count;
   all(".open-pdf").forEach(link => link.href = "samples/" + sample + ".pdf");
@@ -74,7 +74,7 @@ async function showExample(tab) {
   selected = tab;
   const id = tab.dataset.id;
   const file = id + ".exs";
-  const folder = ["invoice", "page_layouts"].includes(id) ? "examples/" : "website/samples/";
+  const folder = ["invoice", "page_layouts", "report"].includes(id) ? "examples/" : "website/samples/";
   tabs.forEach(item => item.setAttribute("aria-pressed", String(item === tab)));
   $("#example-link").href = "https://github.com/qlamu/Scribex/blob/main/" + folder + file;
   $("#file").textContent = file;

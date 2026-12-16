@@ -50,6 +50,7 @@ defmodule Scribex do
   alias Scribex.{
     Columns,
     Component,
+    Container,
     Font,
     Graphics,
     JPEG,
@@ -304,6 +305,62 @@ defmodule Scribex do
   @doc "Current physical page width and height in points, including margins."
   @spec page_size(t()) :: {number(), number()}
   def page_size(doc), do: {doc.width, doc.height}
+
+  @doc group: "Flow layout"
+  @doc """
+  Wraps flowing content in an automatically sized box. The callback runs
+  once. A box that fits a fresh body moves intact when necessary. Longer
+  boxes start on a fresh body and repeat their frame on each continuation.
+  A larger first page can use its remaining space. Use `flow_block/3` for
+  artwork that should contribute to the height.
+
+  * `:width` defaults to the available width. Position a narrower box with
+    `:align` (`:left`, `:center` or `:right`).
+  * `:padding` accepts points, a theme spacing name or a horizontal and
+    vertical pair (default 0).
+  * `:background` and `:border` accept colors or palette names. The border
+    occupies `:border_width` points (default 1) inside the box, before padding.
+  * `:radius` accepts points or a spacing name (default 0), capped at half
+    the frame's shorter side. Corners do not clip the contents.
+
+      iex> doc = Scribex.new(size: {200, 120}, margin: 10)
+      iex> doc = Scribex.container(doc, [padding: 5], &Scribex.space(&1, 20))
+      iex> Scribex.remaining_height(doc)
+      70
+  """
+  @spec container(t(), keyword(), column_builder()) :: t()
+  def container(doc, opts \\ [], build), do: Container.draw(doc, opts, build)
+
+  @doc group: "Flow layout"
+  @doc """
+  Places one callback per cell in a single automatically measured row.
+  Accepts `container/3` options for the whole row, `:widths` (positive relative
+  weights, equal by default), `:gap` (8 points or a spacing name) and
+  `:valign` (`:top`, `:middle` or `:bottom`). Multi-page rows use top alignment.
+  Like independent columns, the row buffers its cells until all callbacks finish.
+
+      iex> doc = Scribex.new(size: {200, 120}, margin: 10)
+      iex> cells = [&Scribex.space(&1, 10), &Scribex.space(&1, 30)]
+      iex> Scribex.row(doc, cells, widths: [2, 1]) |> Scribex.remaining_height()
+      70
+  """
+  @spec row(t(), [column_builder()], keyword()) :: t()
+  def row(doc, builders, opts \\ []), do: Container.row(doc, builders, opts)
+
+  @doc group: "Flow layout"
+  @doc """
+  Fills equal-width cells from left to right, one measured row at a time.
+  Each row accepts the frame and alignment options of `row/3` except
+  `:widths`. The last row keeps its cell widths. The vertical `:row_gap`
+  defaults to `:gap` and is omitted at page breaks.
+
+      iex> doc = Scribex.new(size: {200, 120}, margin: 10)
+      iex> cells = List.duplicate(&Scribex.space(&1, 10), 3)
+      iex> Scribex.grid(doc, 2, cells, gap: 5) |> Scribex.remaining_height()
+      75
+  """
+  @spec grid(t(), pos_integer(), [column_builder()], keyword()) :: t()
+  def grid(doc, count, builders, opts \\ []), do: Container.grid(doc, count, builders, opts)
 
   @doc group: "Flow layout"
   @doc """
