@@ -32,11 +32,15 @@ show proportional fitting, rounded crops and theme colors.
 [half-year review](examples/charts.exs) combines grouped bars, lines, areas,
 a pie and a donut with a shared theme, axes, legends and labels.
 
+1.5.0 adds [interactive documents](README.md#interactive-documents). The
+[registration form](examples/forms.exs) includes editable text, checkboxes,
+a sticky note and an attached timetable. Independent readers check editing,
+rendering and file extraction for both writers.
+
 ## Next milestones
 
 | Target | Focus | First useful outcome |
 | --- | --- | --- |
-| 1.5.0 | Interactive documents | Generate fillable forms with text fields and checkboxes, annotations and file attachments. Verify behavior in independent readers. |
 | 1.6.0 | Internationalization | Improve Unicode handling and font fallback. Test bidirectional layout and complex script shaping against representative multilingual documents. |
 | 1.7.0 | Accessibility | Preserve reading order and semantic structure in tagged PDFs, including table headers and alternative text for images. |
 

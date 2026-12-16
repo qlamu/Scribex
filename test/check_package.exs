@@ -23,7 +23,7 @@ unless metadata =~ ~r/\{<<"requirements">>,\s*\[\]\}\./,
 
 :ok = :erl_tar.extract({:binary, contents}, [:compressed, cwd: String.to_charlist(dir)])
 
-examples = ~w(dispatch page_layouts invoice report images svg charts)
+examples = ~w(dispatch page_layouts invoice report images svg charts forms)
 scripts = Enum.map(examples, &"examples/#{&1}.exs")
 
 for path <- ~w(LICENSE CHANGELOG.md README.md assets/scribex.png mix.exs) ++ scripts do

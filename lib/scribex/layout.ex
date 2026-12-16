@@ -202,6 +202,8 @@ defmodule Scribex.Layout do
       | fonts: drawn.fonts,
         used: drawn.used,
         images: drawn.images,
+        attachments: drawn.attachments,
+        attachment_bytes: drawn.attachment_bytes,
         opacities: drawn.opacities,
         shadings: drawn.shadings,
         components: drawn.components
@@ -487,11 +489,11 @@ defmodule Scribex.Layout do
       do: raise(ArgumentError, "block is taller than the content area")
 
     page = ensure_room(doc, height)
-    drawn = draw_positioned(page, page.cursor, draw, "flow block")
+    drawn = draw_positioned(page, page.cursor, draw, "flow block", :page)
     %{drawn | cursor: page.cursor + height}
   end
 
-  def draw_positioned(page, y, draw, name) do
+  def draw_positioned(page, y, draw, name, scope \\ :graphics) do
     # Reject page breaks before they can flush a streaming document.
     token = {:positioned, name, make_ref()}
     drawn = draw.(%{page | group: token}, page.left, y)
@@ -500,6 +502,12 @@ defmodule Scribex.Layout do
              drawn.finished === page.finished and drawn.output === page.output and
              drawn.marks === page.marks,
            do: raise(ArgumentError, "#{name} must return the page with only positioned drawing")
+
+    # Annotations live on the page, outside graphics transforms and XObjects.
+    # Check the result here so nested layout callbacks cannot bypass the scope.
+    if scope == :graphics and
+         (drawn.links !== page.links or drawn.attachments !== page.attachments),
+       do: raise(ArgumentError, "cannot add annotations or attachments inside #{name}")
 
     %{drawn | group: page.group}
   end

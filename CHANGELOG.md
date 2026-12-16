@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.5.0
+
+- Added `Scribex.text_field/5` and `Scribex.checkbox/5` for editable AcroForm
+  fields with initial values, tooltips and printable appearances in both writers.
+- Added `Scribex.note/5` for sticky notes and `Scribex.attach_file/4` for
+  document attachments that coexist with named destinations and links.
+- Bundled a fillable workshop registration form with an attached timetable.
+  Reader tests edit and reopen fields, render both states and extract files.
+
 ## 1.4.0
 
 - Added `Scribex.chart/6` for native vector bar, line, area, pie and donut

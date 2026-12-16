@@ -44,6 +44,7 @@ defmodule Scribex do
                "Flow layout",
                "Drawing",
                "Navigation",
+               "Interactive documents",
                "Output"
              ]
 
@@ -54,6 +55,7 @@ defmodule Scribex do
     Font,
     Graphics,
     Image,
+    Interactive,
     Layout,
     Navigation,
     Page,
@@ -83,6 +85,8 @@ defmodule Scribex do
             table_of_contents: false,
             fonts: %{},
             images: %{},
+            attachments: %{},
+            attachment_bytes: 0,
             components: %{},
             component_refs: nil,
             opacities: %{},
@@ -394,6 +398,63 @@ defmodule Scribex do
   @doc "Move to the next continuous column, starting a page after the last column."
   @spec next_column(t()) :: t()
   def next_column(doc), do: Columns.next(doc)
+
+  @doc group: "Interactive documents"
+  @doc """
+  Place a single-line AcroForm text field at the top-left point `{x, y}`.
+  Options are `:width` (180), `:height` (24), Helvetica `:size` (11),
+  initial WinAnsi `:value` (empty) and tooltip `:label` (the field name).
+  Long values are clipped to the field. Field names must be unique across
+  all pages and cannot contain periods. Duplicate names fail when written.
+
+  Fields and notes leave the cursor in place. Use them on a page or in
+  `flow_block/3`, outside transforms, clips, components and repeating regions.
+
+      iex> doc = Scribex.new() |> Scribex.text_field(48, 80, "city", value: "Lyon")
+      iex> Scribex.render(doc) =~ "/AcroForm"
+      true
+  """
+  @spec text_field(t(), number(), number(), String.t(), keyword()) :: t()
+  def text_field(doc, x, y, name, opts \\ []), do: Interactive.text_field(doc, x, y, name, opts)
+
+  @doc group: "Interactive documents"
+  @doc """
+  Place a square AcroForm checkbox. Options are `:size` (16 points),
+  `:checked` (false) and tooltip `:label` (the field name).
+  Names and placement follow `text_field/5`. The two states are Yes and Off.
+
+      iex> doc = Scribex.new() |> Scribex.checkbox(48, 120, "receipt", checked: true)
+      iex> Scribex.render(doc) =~ "/AS /Yes"
+      true
+  """
+  @spec checkbox(t(), number(), number(), String.t(), keyword()) :: t()
+  def checkbox(doc, x, y, name, opts \\ []), do: Interactive.checkbox(doc, x, y, name, opts)
+
+  @doc group: "Interactive documents"
+  @doc """
+  Add a closed sticky note annotation with UTF-8 contents and optional `:title`.
+  Readers control the appearance of the 18-point icon. See `text_field/5` for placement.
+
+      iex> doc = Scribex.new() |> Scribex.note(48, 48, "Use your billing address.", title: "Tip")
+      iex> Scribex.render(doc) =~ "/Subtype /Text"
+      true
+  """
+  @spec note(t(), number(), number(), String.t(), keyword()) :: t()
+  def note(doc, x, y, contents, opts \\ []), do: Interactive.note(doc, x, y, contents, opts)
+
+  @doc group: "Interactive documents"
+  @doc """
+  Embed binary contents in the document's attachments list under a unique
+  ASCII filename. Set `:mime_type` to a type without parameters (default
+  `application/octet-stream`). Both writers retain up to 256 attachments
+  totaling at most 32 MiB until finalization. Supply trusted contents.
+
+      iex> doc = Scribex.new() |> Scribex.attach_file("items.csv", "qty\\n2\\n", mime_type: "text/csv")
+      iex> Scribex.render(doc) =~ "/EmbeddedFiles"
+      true
+  """
+  @spec attach_file(t(), String.t(), binary(), keyword()) :: t()
+  def attach_file(doc, name, data, opts \\ []), do: Interactive.attach_file(doc, name, data, opts)
 
   @doc group: "Navigation"
   @doc "Name the current flow position for internal links. IDs must be unique UTF-8 strings."

@@ -2,6 +2,7 @@ defmodule Scribex.Writer do
   @moduledoc false
   alias Scribex.{Font, Layout, Navigation, Page}
 
+  @empty_form %{font: nil, names: MapSet.new(), ids: []}
   @header <<"%PDF-1.4\n%", 226, 227, 207, 211, "\n">>
 
   def document(doc) do
@@ -10,18 +11,18 @@ defmodule Scribex.Writer do
 
     {resources, objects} = resources(doc, used, navigation.layouts, {4, []})
 
-    {kids, objects} =
+    {kids, {objects, form}} =
       pages
-      |> Enum.map_reduce(objects, fn {commands, links, layout}, objects ->
+      |> Enum.map_reduce({objects, @empty_form}, fn {commands, links, layout}, {objects, form} ->
         {stream_id, objects} = add(objects, stream(commands, doc.compress))
 
-        {annots, objects} = annotations(links, objects)
+        {annots, objects, form} = annotations(links, objects, form, doc.compress)
         {page_id, objects} = add(objects, page_object(ref(stream_id), annots, layout))
 
-        {page_id, objects}
+        {page_id, {objects, form}}
       end)
 
-    {roots, {_next, reversed}} = roots(doc, kids, resources, navigation, objects)
+    {roots, {_next, reversed}} = roots(doc, kids, resources, navigation, form, objects)
     [@header, serialize_tail(roots, Enum.reverse(reversed), [], byte_size(@header))]
   end
 
@@ -102,7 +103,10 @@ defmodule Scribex.Writer do
         box = [0, 0, form.width, form.height]
 
         {_, objects} =
-          add(objects, form_stream(form.commands, box, [shared, dependencies], doc.compress))
+          add(
+            objects,
+            form_stream(form.commands, box, [shared, dependencies, " >> >>"], doc.compress)
+          )
 
         objects
       end)
@@ -111,7 +115,7 @@ defmodule Scribex.Writer do
 
     {forms, objects} =
       Enum.map_reduce(regions, objects, fn {name, box, commands}, objects ->
-        {id, objects} = add(objects, form_stream(commands, box, shared, doc.compress))
+        {id, objects} = add(objects, form_stream(commands, box, [shared, " >> >>"], doc.compress))
         {["/", name, " ", ref(id), " "], objects}
       end)
 
@@ -123,8 +127,7 @@ defmodule Scribex.Writer do
       " /Type /XObject /Subtype /Form /BBox [",
       Enum.map_join(box, " ", &Layout.number/1),
       "]",
-      resources,
-      " >> >>"
+      resources
     ]
 
     stream(commands, compress, dict)
@@ -209,32 +212,163 @@ defmodule Scribex.Writer do
     ]
   end
 
-  defp annotations([], objects), do: {[], objects}
+  # Widget dictionaries are also the terminal fields in the AcroForm.
+  # Only their names and IDs survive a streaming page flush.
+  defp annotations([], objects, form, _), do: {[], objects, form}
 
-  defp annotations(links, objects) do
-    {refs, objects} =
-      Enum.map_reduce(Enum.reverse(links), objects, fn {target, rect}, acc ->
-        annotation = [
-          "<< /Type /Annot /Subtype /Link /Rect [",
-          Enum.map_join(rect, " ", &Layout.number/1),
-          "] /Border [0 0 0] ",
-          link_action(target),
-          " >>"
-        ]
-
-        {id, acc} = add(acc, annotation)
-        {[ref(id), " "], acc}
+  defp annotations(items, objects, form, compress) do
+    {refs, {objects, form}} =
+      Enum.map_reduce(Enum.reverse(items), {objects, form}, fn {item, rect}, {acc, form} ->
+        {id, acc, form} = annotation(item, rect, acc, form, compress)
+        {[ref(id), " "], {acc, form}}
       end)
 
-    {[" /Annots [", refs, "]"], objects}
+    {[" /Annots [", refs, "]"], objects, form}
   end
+
+  defp add_annotation(objects, subtype, rect, attrs) do
+    add(objects, [
+      "<< /Type /Annot /Subtype /",
+      subtype,
+      " /Rect [",
+      Enum.map_join(rect, " ", &Layout.number/1),
+      "] ",
+      attrs,
+      " >>"
+    ])
+  end
+
+  defp annotation(%{type: :note} = note, rect, objects, form, _) do
+    dict = [
+      "/Name /Note /Open false /T ",
+      text_string(note.title),
+      " /Contents ",
+      text_string(note.contents)
+    ]
+
+    {id, objects} = add_annotation(objects, "Text", rect, dict)
+    {id, objects, form}
+  end
+
+  defp annotation(%{name: name} = field, rect, objects, form, compress) do
+    if MapSet.member?(form.names, name),
+      do: raise(ArgumentError, "duplicate form field #{inspect(name)}")
+
+    {font_id, objects} =
+      if form.font, do: {form.font, objects}, else: font(:helvetica, %{}, false, objects)
+
+    [x, y, right, top] = rect
+    {attrs, objects} = widget(field, right - x, top - y, font_id, objects, compress)
+
+    dict = [
+      "/F 4 /T ",
+      text_string(name),
+      " /TU ",
+      text_string(field.label),
+      " /MK << /BC [0.4] /BG [1] >> /BS << /W 1 /S /S >> ",
+      attrs
+    ]
+
+    {id, objects} = add_annotation(objects, "Widget", rect, dict)
+    form = %{font: font_id, names: MapSet.put(form.names, name), ids: [id | form.ids]}
+    {id, objects, form}
+  end
+
+  defp annotation(target, rect, objects, form, _) do
+    {id, objects} =
+      add_annotation(objects, "Link", rect, ["/Border [0 0 0] ", link_action(target)])
+
+    {id, objects, form}
+  end
+
+  defp widget(%{type: :text} = field, w, h, font_id, objects, compress) do
+    da = ["/Helv ", Layout.number(field.size), " Tf 0 g"]
+    value = text_string(field.value)
+
+    commands = [
+      frame(w, h),
+      "/Tx BMC q 3 2 ",
+      Layout.number(w - 6),
+      " ",
+      Layout.number(h - 4),
+      " re W n BT ",
+      da,
+      " 4 ",
+      Layout.number(h / 2 - field.size * 0.35),
+      " Td <",
+      Base.encode16(field.bytes),
+      "> Tj ET Q EMC\n"
+    ]
+
+    dict = [" /Resources ", field_resources(font_id)]
+    {ap, objects} = appearance(objects, w, h, commands, dict, compress)
+
+    {["/FT /Tx /DA (", da, ") /V ", value, " /DV ", value, " /AP << /N ", ref(ap), " >>"],
+     objects}
+  end
+
+  defp widget(%{type: :checkbox, checked: checked}, w, h, _, objects, compress) do
+    state = if checked, do: "/Yes", else: "/Off"
+
+    mark = [
+      "q ",
+      Layout.number(w),
+      " 0 0 ",
+      Layout.number(h),
+      " 0 0 cm 0 G 0.11 w 1 J 1 j 0.22 0.51 m 0.42 0.29 l 0.79 0.72 l S Q\n"
+    ]
+
+    box = frame(w, h)
+    {off, objects} = appearance(objects, w, h, box, [], compress)
+    {on, objects} = appearance(objects, w, h, [box, mark], [], compress)
+
+    {[
+       "/FT /Btn /V ",
+       state,
+       " /DV ",
+       state,
+       " /AS ",
+       state,
+       " /AP << /N << /Off ",
+       ref(off),
+       " /Yes ",
+       ref(on),
+       " >> >>"
+     ], objects}
+  end
+
+  defp frame(w, h) do
+    ["q 1 g 0.4 G 1 w 0.5 0.5 ", Layout.number(w - 1), " ", Layout.number(h - 1), " re B Q\n"]
+  end
+
+  defp appearance(objects, w, h, commands, resources, compress) do
+    add(objects, form_stream(commands, [0, 0, w, h], resources, compress))
+  end
+
+  defp field_resources(font_id), do: ["<< /Font << /Helv ", ref(font_id), " >> >>"]
+
+  defp acroform(%{ids: []}), do: []
+
+  defp acroform(form) do
+    fields = Enum.map(Enum.reverse(form.ids), &[ref(&1), " "])
+
+    [
+      " /AcroForm << /Fields [",
+      fields,
+      "] /DR ",
+      field_resources(form.font),
+      " /DA (/Helv 11 Tf 0 g) >>"
+    ]
+  end
+
+  defp text_string(text), do: ["<", utf16_hex(text, true), ">"]
 
   defp link_action(uri) when is_binary(uri),
     do: ["/A << /S /URI /URI <", Base.encode16(uri), "> >>"]
 
   defp link_action(target), do: ["/Dest <", utf16_hex(Navigation.name(target), true), ">"]
 
-  defp roots(doc, kids, resources, navigation, objects) do
+  defp roots(doc, kids, resources, navigation, form, objects) do
     tree = [
       "<< /Type /Pages /Count ",
       int(length(kids)),
@@ -251,16 +385,46 @@ defmodule Scribex.Writer do
       end)
 
     pages = List.to_tuple(kids)
-    names = destination_names(navigation.names, pages)
+    {names, objects} = names(navigation.names, pages, doc.attachments, doc.compress, objects)
     {outlines, objects} = outlines(navigation.bookmarks, pages, objects)
 
     roots = [
-      ["<< /Type /Catalog /Pages 2 0 R", names, outlines, " >>"],
+      ["<< /Type /Catalog /Pages 2 0 R", names, outlines, acroform(form), " >>"],
       tree,
       ["<< ", metadata, " >>"]
     ]
 
     {roots, objects}
+  end
+
+  defp names(destinations, pages, files, compress, objects) do
+    {entries, objects} =
+      files
+      |> Enum.sort_by(&elem(&1, 0))
+      |> Enum.map_reduce(objects, fn {name, {mime, bytes}}, acc ->
+        key = ["<", Base.encode16(name), ">"]
+
+        dict = [
+          " /Type /EmbeddedFile /Subtype /",
+          String.replace(mime, "/", "#2F"),
+          " /Params << /Size ",
+          int(byte_size(bytes)),
+          " >>"
+        ]
+
+        {data, acc} = add(acc, stream(bytes, compress, dict))
+        spec = ["<< /Type /Filespec /F ", key, " /EF << /F ", ref(data), " >> >>"]
+        {id, acc} = add(acc, spec)
+        {[key, " ", ref(id), " "], acc}
+      end)
+
+    dests = destination_names(destinations, pages)
+    embedded = if entries == [], do: [], else: [" /EmbeddedFiles << /Names [", entries, "] >>"]
+
+    names =
+      if dests == [] and embedded == [], do: [], else: [" /Names <<", dests, embedded, " >>"]
+
+    {names, objects}
   end
 
   defp destination_names(names, _) when map_size(names) == 0, do: []
@@ -274,7 +438,7 @@ defmodule Scribex.Writer do
       |> Enum.sort_by(&elem(&1, 0))
       |> Enum.map(fn {hex, dest} -> ["<", hex, "> ", dest, " "] end)
 
-    [" /Names << /Dests << /Names [", entries, "] >> >>"]
+    [" /Dests << /Names [", entries, "] >>"]
   end
 
   defp destination(pages, page, left, top) do
@@ -380,7 +544,7 @@ defmodule Scribex.Writer do
     try do
       try do
         write_bytes!(io, @header, temp)
-        output = %{io: io, path: temp, next: 4, offset: byte_size(@header)}
+        output = %{io: io, path: temp, form: @empty_form, next: 4, offset: byte_size(@header)}
 
         case build.(%{doc | output: output}) do
           %Scribex{output: %{io: ^io}} = built ->
@@ -413,14 +577,14 @@ defmodule Scribex.Writer do
     {content_id, objects} =
       add({out.next, []}, stream(page_commands(doc, hd(doc.layouts), doc.ops), doc.compress))
 
-    {annots, {next, reversed}} = annotations(doc.links, objects)
+    {annots, {next, reversed}, form} = annotations(doc.links, objects, out.form, doc.compress)
     {body, offsets, offset} = pack(Enum.reverse(reversed), out.next, out.offset)
     write_bytes!(out.io, body, out.path)
     page = {content_id, annots, offsets}
 
     %{
       doc
-      | output: %{out | next: next, offset: offset},
+      | output: %{out | form: form, next: next, offset: offset},
         page_index: doc.page_index + 1,
         finished: [page | doc.finished],
         ops: [],
@@ -436,7 +600,7 @@ defmodule Scribex.Writer do
         {id, objects} =
           add(objects, stream(page_commands(doc, doc.initial_layout, ops), doc.compress))
 
-        {annots, objects} = annotations(links, objects)
+        {annots, objects, _} = annotations(links, objects, @empty_form, doc.compress)
         {{id, annots, []}, objects}
       end)
 
@@ -465,7 +629,7 @@ defmodule Scribex.Writer do
       end)
 
     {resources, objects} = resources(doc, used, navigation.layouts, objects)
-    {roots, {_next, reversed}} = roots(doc, kids, resources, navigation, objects)
+    {roots, {_next, reversed}} = roots(doc, kids, resources, navigation, out.form, objects)
     offsets = Enum.flat_map(pages, &elem(&1, 2))
     tail = serialize_tail(roots, Enum.reverse(reversed), offsets, out.offset)
     write_bytes!(out.io, tail, out.path)

@@ -5,7 +5,7 @@ out=tmp/site
 mkdir -p "$out/samples"
 cp website/public/* "$out/"
 SCRIBEX_SOURCE_REF="${GITHUB_SHA:-main}" mix docs --warnings-as-errors --formatter html --output "$out/docs"
-for script in website/samples/*.exs examples/page_layouts.exs examples/invoice.exs examples/report.exs examples/images.exs examples/svg.exs examples/charts.exs; do
+for script in website/samples/*.exs examples/page_layouts.exs examples/invoice.exs examples/report.exs examples/images.exs examples/svg.exs examples/charts.exs examples/forms.exs; do
   name=$(basename "$script" .exs)
   base="$out/samples/$name"
   mix run "$script" "$base.pdf"

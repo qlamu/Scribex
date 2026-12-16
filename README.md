@@ -14,10 +14,10 @@ Add [Scribex from Hex](https://hex.pm/packages/scribex) to `deps/0` in your appl
 {:scribex, "~> 1.0"}
 ```
 
-This constraint accepts 1.x releases. Themes require 1.1.0 or later. Containers, rows and grids require 1.2.0 or later. Image fitting and SVG require 1.3.0 or later. Vector charts require 1.4.0 or later. To pin a GitHub release instead, use the following dependency.
+This constraint accepts 1.x releases. Themes require 1.1.0 or later. Containers, rows and grids require 1.2.0 or later. Image fitting and SVG require 1.3.0 or later. Vector charts require 1.4.0 or later. Interactive documents require 1.5.0 or later. To pin a GitHub release instead, use the following dependency.
 
 ```elixir
-{:scribex, github: "qlamu/Scribex", tag: "v1.4.0"}
+{:scribex, github: "qlamu/Scribex", tag: "v1.5.0"}
 ```
 
 ### Upgrading to 1.0
@@ -588,9 +588,38 @@ PDF.new(page_numbers: [
 
 Formatting only changes the printed label. Links and contents entries still refer to physical pages.
 
+## Interactive documents
+
+Use AcroForm fields for information a reader can edit and save. Draw the visible labels with `text/5`. The optional field `:label` supplies a tooltip and defaults to the field name.
+
+```elixir
+alias Scribex, as: PDF
+
+doc =
+  PDF.new()
+  |> PDF.text(48, 62, "Full name")
+  |> PDF.text_field(48, 72, "name", width: 240, label: "Full name", value: "André")
+  |> PDF.note(300, 72, "Enter the name on your booking.", title: "Registration")
+  |> PDF.checkbox(48, 116, "tools", checked: true, label: "Reserve tools")
+  |> PDF.text(72, 129, "Reserve tools")
+  |> PDF.attach_file("schedule.txt", "Doors open at 09:30.", mime_type: "text/plain")
+
+PDF.write!("registration.pdf", doc)
+```
+
+Fields and sticky notes use the top-left corner in points and leave the cursor in place. To reserve room and move them with a section, use `flow_block/3` and its supplied coordinates. Place them outside transforms, clips, reusable components and repeating headers or footers.
+
+- **Field names** must be unique across the document, nonblank and free of periods. Duplicate names raise when the page is written. Use UTF-8 names up to 255 bytes and labels up to 1,024 bytes.
+- **Text fields** default to 180 × 24 points with 11-point Helvetica. Set `:width`, `:height` and `:size` to change them. Width must exceed 8 points and height must be at least `1.2 * size + 4`. The initial `:value` is a single line of up to 4,096 UTF-8 bytes representable in WinAnsi. Long values are clipped to the box.
+- **Checkboxes** default to 16 points square and unchecked. Set `:size` to change the side length. The checked and unchecked PDF values are `/Yes` and `/Off`. Both writers include printable appearances for text fields and both checkbox states.
+- **Notes** open from a reader-provided icon. Use up to 8,192 UTF-8 bytes for the message and 1,024 for the optional `:title`. Fields and notes reject NUL. Coordinates are limited to ±1,000,000 points and dimensions and font sizes to 1–14,400 points.
+- **Attachments** take file contents as a binary. Use a unique filename of 1–255 ASCII bytes. Start with a letter, digit, hyphen or underscore. Interior spaces and periods are also allowed. The optional `:mime_type` defaults to `application/octet-stream` and accepts a type/subtype without parameters. Both writers retain the files until finalization, with a limit of 256 files and 32 MiB total. Embed only trusted content.
+
+Run `mix run examples/forms.exs forms.pdf` to try the workshop registration form. Open the PDF in a reader that supports forms and attachments, edit the booking, then save and reopen the file. Some browser previews hide notes or the attachments panel.
+
 ## Large reports
 
-`write_stream!/3` writes completed pages to a temporary file beside the destination, then renames it into place after the callback succeeds. Use a single document pipeline within the callback. Memory use includes the current page, shared resources, page references, navigation entries, and the largest group of connected rows. Automatic widths buffer batches of up to 50 groups. Table totals require one group of lookahead. Rows are enumerated once. Finalization adds page totals and builds any requested contents pages in memory.
+`write_stream!/3` writes completed pages to a temporary file beside the destination, then renames it into place after the callback succeeds. Use a single document pipeline within the callback. Memory use includes the current page, shared resources, page references, navigation entries, field names and references, attachments, and the largest group of connected rows. Automatic widths buffer batches of up to 50 groups. Table totals require one group of lookahead. Rows are enumerated once. Finalization adds page totals and builds any requested contents pages in memory.
 
 ```elixir
 rows = Stream.map(1..10_000, fn n -> ["EXP-#{n}", n] end)
