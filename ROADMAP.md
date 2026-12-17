@@ -54,8 +54,10 @@ tickets and financial reports.
 
 ## Work across releases
 
-- Add visual regression checks for representative pages alongside structural
-  PDF checks. Track throughput, peak memory and output size for both writers.
+- Implemented in this checkout. The [visual regression test](test/visual_test.exs)
+  compares both writers with reviewed report pages alongside structural PDF
+  checks. The [benchmark](bench/compare.py) records throughput, peak resident
+  memory and output size for each writer in CI.
 - Explore an interactive playground with isolated execution and resource
   limits for user-provided examples.
 

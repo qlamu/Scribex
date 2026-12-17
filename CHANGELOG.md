@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Added visual regression checks for a two-page report in both writers. CI
+  saves image comparisons on failure and records throughput, peak resident
+  memory and PDF size for the same 10,000-row table in each writer.
+
 ## 1.8.0
 
 - Added a [template cookbook](COOKBOOK.md) and gallery downloads. New scripts

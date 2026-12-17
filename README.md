@@ -667,7 +667,9 @@ PDF.write_stream!("shipments.pdf", [page_numbers: true], fn doc ->
 end)
 ```
 
-Run `mix compile` first, then `mix run bench/large_table.exs buffered /tmp/report.pdf 10000` and repeat with `stream`. Each run reports elapsed milliseconds, rows per second and output bytes. To compare peak resident memory in separate VMs, prefix each command with `/usr/bin/time -l` on macOS or `/usr/bin/time -v` on Linux.
+From the repository root on Linux or macOS, run `python3 bench/compare.py 10000` to benchmark the same table in two fresh VMs. The script compiles first and writes both PDFs and `results.csv` under `tmp/bench/`. Elapsed time and rows per second cover building and writing the document. Peak resident memory includes the entire VM, including startup. The CSV records memory and PDF size in bytes.
+
+CI adds the table to each job summary and saves the CSV as a benchmark artifact. Compare runs with the same row count, hardware and Elixir/OTP versions. Timing and memory vary between runs. To run one writer separately, use `mix run bench/large_table.exs buffered /tmp/report.pdf 10000` or replace `buffered` with `stream`.
 
 ## Vector Code 128 barcodes
 
@@ -750,7 +752,9 @@ Run `mix run examples/multilingual.exs departures.pdf` for the departures board.
 
 Run `mix run examples/page_layouts.exs /tmp/print-run.pdf` for a portrait cover and landscape job list, or `mix run examples/dispatch.exs /tmp/dispatch.pdf` for the two-page dispatch register. Run `mix test` for the regression suite. The small test fonts contain original geometric shapes covering Unicode aliases and BMP/non-BMP mapping.
 
-CI also runs `mix test --include reader` with Python 3, `pypdf`, and Poppler’s `pdftoppm` installed. This checks text extraction, page totals and PNG transparency, and compares rendered pages with full and subset fonts from both writers. The multilingual tests compare shaped pages against hand-ordered visual references. The tagging tests follow structure references in both directions and compare rendered pages against untagged output.
+CI also runs `mix test --include reader` with Python 3, `pypdf`, Pillow and Poppler’s `pdftoppm` installed. This checks text extraction, page totals and PNG transparency, and compares rendered pages with full and subset fonts from both writers. The multilingual tests compare shaped pages against hand-ordered visual references. The tagging tests follow structure references in both directions and compare rendered pages against untagged output.
+
+Run `mix test --include reader test/visual_test.exs` to compare both writers against the reviewed pages in `test/fixtures/visual/`. The report uses an embedded font and covers a chart, alternating row fills, a repeated table header and a final total. The check allows small rasterizer differences. On failure, inspect the rendered PNGs and amplified differences under `tmp/Scribex.VisualTest/` or in the CI visual artifact. For an intentional layout change, review both writers, copy the approved `buffered-1.png` and `buffered-2.png` over `report-1.png` and `report-2.png` in the fixture directory, then rerun the test.
 
 After running both 10,000-row benchmarks, CI checks generated PDFs with `python3 test/check_pdfs.py tmp`. This uses the test-only Python package `pikepdf` to run libqpdf syntax checks with recovery disabled. You can also pass individual PDF paths.
 
