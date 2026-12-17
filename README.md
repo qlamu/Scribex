@@ -17,7 +17,7 @@ Add [Scribex from Hex](https://hex.pm/packages/scribex) to `deps/0` in your appl
 This constraint accepts 1.x releases. Themes require 1.1.0 or later. Containers, rows and grids require 1.2.0 or later. Image fitting and SVG require 1.3.0 or later. Vector charts require 1.4.0 or later. Interactive documents require 1.5.0 or later. Bidirectional layout and Arabic shaping require 1.6.0 or later. Tagged PDFs require 1.7.0 or later. To pin a GitHub release instead, use the following dependency.
 
 ```elixir
-{:scribex, github: "qlamu/Scribex", tag: "v1.7.0"}
+{:scribex, github: "qlamu/Scribex", tag: "v1.8.0"}
 ```
 
 ### Upgrading to 1.0
@@ -49,6 +49,16 @@ PDF.write!("devis.pdf", doc)
 The original `PDF.render(text)` and `PDF.write!(path, text)` APIs produce A4 text in Courier with 75 columns and 50 lines per page. Blank lines, explicit form feeds, accent normalization and four-space tabs are supported.
 
 Keep the document returned by each call. Invalid options, unsupported characters and impossible layouts raise `ArgumentError`. Forward links, font embedding and repeating region callbacks are finalized when writing or rendering, so handle failures around the entire pipeline. File operations can raise `File.Error`. For a destination that must survive a failed build, use `write_stream!/3`.
+
+## Templates and cookbook
+
+Choose an invoice, résumé, magazine, certificate, conference ticket or financial report in the [gallery](https://qlamu.github.io/Scribex/#examples). Each template pairs a PDF with the runnable script that generated it. The [cookbook](COOKBOOK.md) explains how to adapt the layout and sample data.
+
+Scribex 1.8.0 bundles all six templates. From the repository root, try a certificate with a custom recipient.
+
+```sh
+mix run examples/certificate.exs certificate.pdf "Ana García"
+```
 
 ## Serving PDFs with Phoenix
 

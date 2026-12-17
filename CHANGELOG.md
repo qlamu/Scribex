@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.8.0
+
+- Added a [template cookbook](COOKBOOK.md) and gallery downloads. New scripts
+  generate a tagged résumé, a personalized certificate and a financial report.
+  The magazine and conference ticket moved from `website/samples` to `examples`
+  alongside the studio invoice. The ticket QR code now encodes the event and seat.
+
 ## 1.7.0
 
 - Added `tagged: true` and optional `:lang` to both writers. Tagged files use

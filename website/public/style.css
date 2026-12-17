@@ -86,7 +86,9 @@ h3 { font-size: 20px; letter-spacing: -.04em; font-weight: 600; margin: 13px 0 8
 .gallery, .start { padding-block: clamp(60px, 7vw, 105px) }
 .gallery { background: #f2efe7; border-block: 1px solid var(--line) }
 h2 { font-size: clamp(48px, 5.3vw, 74px); line-height: 1.07; letter-spacing: -.055em; margin: 16px 0 28px }
-.tabs { flex-wrap: wrap; gap: 0 16px; font-size: 15px; font-weight: 500; border-bottom: 1px solid #d8d5ca; margin-bottom: 25px }
+.tabs { flex-wrap: wrap; gap: 0 16px; font-size: 15px; font-weight: 500; border-bottom: 1px solid #d8d5ca }
+.tabs > span { width: 96px; font: 600 12px var(--mono); letter-spacing: 1px; text-transform: uppercase }
+.resources { display: flex; flex-wrap: wrap; gap: 6px 20px; margin-bottom: 18px }
 .tabs button { padding: 11px 0 15px; border-bottom: 2px solid transparent; margin-bottom: -1px; color: var(--body) }
 .tabs button:hover, .tabs button[aria-pressed=true] { border-color: var(--accent); color: #b63414 }
 .workbench, .start { display: grid; grid-template-columns: 1fr 1fr; gap: 24px }
@@ -154,7 +156,8 @@ footer a { white-space: nowrap }
   .preview { grid-row: 1 }
   .preview-image { height: 410px; flex: none }
   .preview-image img { max-height: 360px }
-  .tabs { gap: 18px; font-size: 14px }
+  .tabs { gap: 0 18px; font-size: 14px }
+  .tabs > span { width: 100%; margin-top: 20px; grid-column: 1 / -1 }
   footer { flex-wrap: wrap; gap: 15px }
   footer .brand { margin-right: auto }
   footer p { order: 4; width: 100% }
@@ -174,7 +177,6 @@ footer a { white-space: nowrap }
   .eyebrow { font-size: 11px }
   .tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 5px 15px }
   .tabs button { padding: 9px 0 }
-  .tabs button:last-child:nth-child(odd) { grid-column: 1 / -1 }
   .preview-image { height: 100vw; padding: 15px }
   .preview-image img { max-height: 90vw }
   pre { font-size: 12px; padding: 16px }

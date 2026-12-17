@@ -9,6 +9,7 @@ on:
       - 'lib/**'
       - 'mix.*'
       - 'README.md'
+      - 'COOKBOOK.md'
       - 'CHANGELOG.md'
       - 'LICENSE'
       - '.github/workflows/pages.yml'

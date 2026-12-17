@@ -1,6 +1,8 @@
-# mix run website/samples/pass.exs pass.pdf
+# mix run examples/pass.exs pass.pdf
 alias Scribex, as: PDF
 [path] = System.argv()
+ticket = "A-108"
+symbol = Scribex.QRCode.encode!("FORMA-2027-#{ticket}", version: 3)
 ink = "#24192E"
 lemon = "#FBDD59"
 purple = "#7046C8"
@@ -34,7 +36,7 @@ doc =
 
 doc
 |> PDF.line(0, 410, 420, 410, color: ink, width: 1.5, dash: {6, 5})
-|> PDF.text(25, 447, "ADMIT ONE    /    A–108", size: 11, font: :courier_bold, color: ink)
+|> PDF.text(25, 447, "ADMIT ONE    /    #{ticket}", size: 11, font: :courier_bold, color: ink)
 |> PDF.text(25, 490, "12 May 2027",
   size: 32,
   font: :helvetica_bold,
@@ -42,5 +44,5 @@ doc
   color: ink
 )
 |> PDF.text(25, 518, "Studio 04   •   Paris", size: 15, color: ink)
-|> PDF.qr_code(286, 428, "https://qlamu.github.io/Scribex/", module_size: 3)
+|> PDF.qr_code(286, 428, symbol, module_size: 3)
 |> then(&PDF.write!(path, &1))

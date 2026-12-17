@@ -48,11 +48,12 @@ headings, table headers, spans and alternative text in both writers.
 The [medieval trail guide](examples/tagged.exs) includes a described route map.
 Annotation tagging and PDF/UA conformance remain future work.
 
+1.8.0 adds a [template cookbook](COOKBOOK.md) pairing six gallery
+templates with recipes for invoices, résumés, magazines, certificates,
+tickets and financial reports.
+
 ## Work across releases
 
-- Expand the gallery into a template collection with invoices, résumés,
-  magazines, certificates, tickets and financial reports. Pair templates
-  with cookbook recipes that explain the layout decisions.
 - Add visual regression checks for representative pages alongside structural
   PDF checks. Track throughput, peak memory and output size for both writers.
 - Explore an interactive playground with isolated execution and resource

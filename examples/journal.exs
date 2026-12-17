@@ -1,4 +1,4 @@
-# mix run website/samples/journal.exs journal.pdf
+# mix run examples/journal.exs journal.pdf
 alias Scribex, as: PDF
 [path] = System.argv()
 

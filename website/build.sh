@@ -6,8 +6,10 @@ mkdir -p "$out/samples"
 cp website/public/* "$out/"
 cp examples/DejaVuSans-{subset.ttf,LICENSE.txt} examples/PirataOne-{Regular.ttf,OFL.txt} "$out/samples/"
 SCRIBEX_SOURCE_REF="${GITHUB_SHA:-main}" mix docs --warnings-as-errors --formatter html --output "$out/docs"
-for script in website/samples/*.exs examples/page_layouts.exs examples/invoice.exs examples/report.exs examples/images.exs examples/svg.exs examples/charts.exs examples/forms.exs examples/multilingual.exs examples/tagged.exs; do
-  name=$(basename "$script" .exs)
+templates=(journal invoice resume certificate pass financial_report)
+examples=(page_layouts report images svg charts forms multilingual tagged)
+for name in "${templates[@]}" "${examples[@]}"; do
+  script="examples/$name.exs"
   base="$out/samples/$name"
   mix run "$script" "$base.pdf"
   cp "$script" "$base.exs"

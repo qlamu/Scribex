@@ -76,9 +76,12 @@ async function showExample(tab) {
   selected = tab;
   const id = tab.dataset.id;
   const file = id + ".exs";
-  const folder = ["journal", "pass"].includes(id) ? "website/samples/" : "examples/";
+  const recipe = tab.dataset.recipe;
+  $("#recipe").hidden = !recipe;
+  if (recipe) $("#recipe").href = "docs/cookbook.html#" + recipe;
+  $("#download").href = "samples/" + file;
   tabs.forEach(item => item.setAttribute("aria-pressed", String(item === tab)));
-  $("#example-link").href = "https://github.com/qlamu/Scribex/blob/main/" + folder + file;
+  $("#example-link").href = "https://github.com/qlamu/Scribex/blob/main/examples/" + file;
   $("#tagging-note").hidden = id !== "tagged";
   const { font, license } = tab.dataset;
   $("#example-font").hidden = !font;
