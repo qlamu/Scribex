@@ -13,12 +13,12 @@ jobs:
           - elixir: '1.18.4'
             otp: '27.3.4'
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: erlef/setup-beam@v1
         with:
           elixir-version: ${{ matrix.elixir }}
           otp-version: ${{ matrix.otp }}
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: '3.12'
       - run: python3 -m pip install pypdf==6.21.4 pikepdf==10.18.4 Pillow==13.0.0
@@ -28,7 +28,7 @@ jobs:
       - run: mix test --warnings-as-errors --include reader
       - name: Save visual comparisons on failure
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: visual-elixir-${{ matrix.elixir }}-otp-${{ matrix.otp }}
           path: tmp/Scribex.VisualTest/**/*.png
@@ -41,7 +41,7 @@ jobs:
           elixir test/check_package.exs tmp/scribex.tar doc
       - name: Benchmark both writers
         run: python3 bench/compare.py 10000
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: benchmark-elixir-${{ matrix.elixir }}-otp-${{ matrix.otp }}
           path: tmp/bench/results.csv
