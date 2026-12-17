@@ -160,7 +160,9 @@ defmodule Scribex.Navigation do
       end)
 
     bookmarks = Enum.map(bookmarks, &%{&1 | page: &1.page + offset})
-    {%{doc | used: used}, contents, %{names: names, bookmarks: bookmarks, layouts: layouts}}
+
+    {%{doc | used: used}, contents,
+     %{names: names, bookmarks: bookmarks, layouts: layouts, front: offset}}
   end
 
   defp contents(%{table_of_contents: false} = doc, _, names), do: {[], doc.used, names}
@@ -185,6 +187,7 @@ defmodule Scribex.Navigation do
       |> Page.start(doc.initial_layout)
 
     title = [
+      tag: :h1,
       font: Keyword.get(opts, :font, :helvetica_bold),
       fallback: Keyword.get(opts, :fallback, []),
       direction: Keyword.get(opts, :direction, :logical),
@@ -235,6 +238,7 @@ defmodule Scribex.Navigation do
 
   defp contents_rows(page, rows, style, offset) do
     Enum.reduce(rows, page, fn {mark, x, lines}, page ->
+      style = Map.put(style, :structure, Scribex.Tagging.text(page, :p))
       height = length(lines) * style.leading
       page = if height <= Layout.capacity(page), do: Layout.ensure_room(page, height), else: page
 

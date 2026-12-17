@@ -1,6 +1,17 @@
 defmodule Scribex.Layout do
   @moduledoc false
-  alias Scribex.{Bidi, Columns, Font, InlineText, Navigation, Page, TextLayout, Theme, Typography}
+  alias Scribex.{
+    Bidi,
+    Columns,
+    Font,
+    InlineText,
+    Navigation,
+    Page,
+    Tagging,
+    TextLayout,
+    Theme,
+    Typography
+  }
 
   def number(n) when is_integer(n), do: Integer.to_string(n)
   def number(n) when is_float(n), do: :erlang.float_to_binary(n, [:compact, decimals: 5])
@@ -47,6 +58,7 @@ defmodule Scribex.Layout do
 
   defp finish_page(doc), do: Scribex.Writer.flush_page(doc)
   def op(doc, command), do: %{doc | ops: [command | doc.ops]}
+  defp paint_op(doc, command), do: op(doc, Tagging.artifact(doc.tagged, command))
   def width(%{columns: %{width: width}}), do: width
   def width(doc), do: doc.width - 2 * doc.left
   def body_top(doc), do: doc.top + elem(doc.header, 0)
@@ -279,15 +291,15 @@ defmodule Scribex.Layout do
 
     page = %{page | marks: marks ++ page.marks, links: links ++ page.links}
 
-    op(page, [
+    translation = [
       "q 1 0 0 1 ",
       number(dx),
       " ",
       number(shift),
-      " cm\n",
-      Enum.reverse(group.ops),
-      "Q\n"
-    ])
+      " cm\n"
+    ]
+
+    %{page | ops: ["Q\n" | group.ops ++ [translation | page.ops]]}
   end
 
   def measure_paragraph(doc, text, opts) do
@@ -339,6 +351,7 @@ defmodule Scribex.Layout do
 
   def paragraph(doc, text, opts) do
     {lines, style, box, reserve} = paragraph_layout(doc, text, opts)
+    style = Map.put(style, :structure, Tagging.text(doc, Keyword.get(opts, :tag, :p)))
     orphans = Keyword.get(opts, :orphans, 1)
     widows = Keyword.get(opts, :widows, 1)
 
@@ -457,6 +470,11 @@ defmodule Scribex.Layout do
 
   defp aligned_x(x, box, glyphs, %{align: :center, size: size}),
     do: x + (box - advance(glyphs, size)) / 2
+
+  # Separate line references keep wrapped text readable in the structure tree.
+  def draw_text_line(%{tagged: true} = doc, line, %{structure: path} = style, x, baseline, box) do
+    Tagging.mark(doc, path, &draw_text_line(&1, line, style, x, baseline, box))
+  end
 
   def draw_text_line(doc, line, style, x, baseline, box) do
     x = aligned_x(x, box, line, style)
@@ -602,7 +620,7 @@ defmodule Scribex.Layout do
 
   def paint(doc, path, {:shading, tag}, stroke, weight, dash) do
     # Restore the original clip before stroking the outline at full width.
-    shaded = op(doc, ["q ", path, "W n /", tag, " sh Q\n"])
+    shaded = paint_op(doc, ["q ", path, "W n /", tag, " sh Q\n"])
 
     if stroke do
       paint(shaded, path, nil, stroke, weight, dash)
@@ -626,7 +644,7 @@ defmodule Scribex.Layout do
         true -> "S"
       end
 
-    op(doc, [
+    paint_op(doc, [
       "q ",
       if(fill, do: [fill, " rg "], else: []),
       if(stroke, do: [stroke, " RG "], else: []),

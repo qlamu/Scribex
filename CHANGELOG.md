@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.7.0
+
+- Added `tagged: true` and optional `:lang` to both writers. Tagged files use
+  PDF 1.5 and preserve logical reading order across columns and page breaks.
+  Untagged output defaults to PDF 1.4.
+- Added text roles with `:tag`, automatic table structure with column headers
+  and spans, and per-placement `:alt` descriptions for images and other figures.
+  Repeated headers, page numbers and decorative drawings are artifacts.
+- Added a medieval trail guide to the package and website gallery, with a
+  described SVG map and the licensed Pirata One font. Reader tests check
+  structure links and compare tagged pages with untagged renderings.
+
 ## 1.6.0
 
 - Improved font fallback, wrapping and character spacing for graphemes with

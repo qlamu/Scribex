@@ -1,6 +1,6 @@
 defmodule Scribex.Table do
   @moduledoc false
-  alias Scribex.{Columns, Layout, Navigation, Page, Theme}
+  alias Scribex.{Columns, Layout, Navigation, Page, Tagging, Theme}
   alias Scribex.Table.Grid
 
   @epsilon 1.0e-8
@@ -60,7 +60,7 @@ defmodule Scribex.Table do
         state = state || prepare(page, table, Enum.concat(batch))
 
         Enum.reduce(batch, {page, state}, fn group, {page, state} ->
-          rows = wrap(page, group, state.edges)
+          rows = wrap(page, group, state.edges) |> Tagging.rows(state.structure, false)
           {place(page, rows, state), %{state | started: true}}
         end)
       end)
@@ -102,7 +102,9 @@ defmodule Scribex.Table do
     widths = Grid.widths(doc, table, sample)
     edges = [0 | Enum.scan(widths, &+/2)] |> List.to_tuple()
     width = Enum.sum(widths)
-    header = wrap(doc, [table.labels], edges)
+    heading = heading(doc, table.heading, width)
+    structure = Tagging.table(doc)
+    header = wrap(doc, [table.labels], edges) |> Tagging.rows(structure, true)
     header_height = hd(heights(header))
 
     if header_height > Layout.max_capacity(doc) + @epsilon,
@@ -114,7 +116,8 @@ defmodule Scribex.Table do
       started: false,
       header: header,
       header_height: header_height,
-      heading: heading(doc, table.heading, width)
+      heading: heading,
+      structure: structure
     })
   end
 
@@ -125,13 +128,19 @@ defmodule Scribex.Table do
     opts =
       Keyword.validate!(opts, [
         :style,
+        :tag,
         :id,
         :bookmark,
         :level | Theme.keys()
       ])
 
+    path = Tagging.text(doc, Tagging.role!(opts, :h2))
     opts = Theme.options(doc.theme, opts)
-    style = Layout.style(doc, Keyword.put_new(opts, :font, :helvetica_bold))
+
+    style =
+      Layout.style(doc, Keyword.put_new(opts, :font, :helvetica_bold))
+      |> Map.put(:structure, path)
+
     lines = Layout.fixed_lines(text, width, style, doc)
 
     %{
@@ -232,14 +241,18 @@ defmodule Scribex.Table do
         Layout.draw_flow_line(page, line, table.heading.style, table.width)
       end)
 
-    draw_header(page, table)
+    draw_header(page, table, false)
   end
 
-  defp draw_header(doc, table) do
+  defp draw_header(doc, table, repeat? \\ true) do
     if table.header_height > Layout.remaining(doc) + @epsilon,
       do: raise(ArgumentError, "table header is taller than the page")
 
-    draw_rows(doc, table, table.header, [table.header_height], true)
+    if repeat? and doc.tagged do
+      Tagging.mark(doc, nil, &draw_rows(&1, table, table.header, [table.header_height], true))
+    else
+      draw_rows(doc, table, table.header, [table.header_height], true)
+    end
   end
 
   defp fragments(doc, table, rows, heights) do

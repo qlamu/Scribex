@@ -60,7 +60,9 @@ function preview(number) {
   const label = invoice ? ["Studio", "Print"][page - 1] + " theme" : page + " / " + count;
   all(".open-pdf").forEach(link => link.href = "samples/" + sample + ".pdf");
   $("#preview").src = "samples/" + sample + "-" + (invoice ? 1 : page) + ".png";
-  $("#preview").alt = selected.textContent + " " + label;
+  $("#preview").alt = id === "tagged"
+    ? "Open The marsh loop, a medieval trail guide with an illustrated route map and a table of stops"
+    : selected.textContent + " " + label;
   $(".pages span").textContent = label;
   previous.setAttribute("aria-label", invoice ? "Previous theme" : "Previous page");
   next.setAttribute("aria-label", invoice ? "Next theme" : "Next page");
@@ -74,10 +76,17 @@ async function showExample(tab) {
   selected = tab;
   const id = tab.dataset.id;
   const file = id + ".exs";
-  const folder = ["invoice", "page_layouts", "report", "images", "svg", "charts", "forms", "multilingual"].includes(id) ? "examples/" : "website/samples/";
+  const folder = ["journal", "pass"].includes(id) ? "website/samples/" : "examples/";
   tabs.forEach(item => item.setAttribute("aria-pressed", String(item === tab)));
   $("#example-link").href = "https://github.com/qlamu/Scribex/blob/main/" + folder + file;
-  $("#example-font").hidden = id !== "multilingual";
+  $("#tagging-note").hidden = id !== "tagged";
+  const { font, license } = tab.dataset;
+  $("#example-font").hidden = !font;
+  if (font) {
+    $("#font-file").textContent = font;
+    $("#font-file").href = "samples/" + font;
+    $("#font-license").href = "samples/" + license;
+  }
   $("#file").textContent = file;
   preview(1);
   const source = $("#source");

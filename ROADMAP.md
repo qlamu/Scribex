@@ -43,11 +43,10 @@ with flight numbers. Reader tests compare Hebrew, mixed text and basic Arabic
 shaping to hand-ordered reference lines. Broader Unicode bidi coverage,
 OpenType substitution and mark positioning remain future work.
 
-## Next milestones
-
-| Target | Focus | First useful outcome |
-| --- | --- | --- |
-| 1.7.0 | Accessibility | Preserve reading order and semantic structure in tagged PDFs, including table headers and alternative text for images. |
+1.7.0 adds [tagged PDFs](README.md#tagged-pdfs) with logical reading order,
+headings, table headers, spans and alternative text in both writers.
+The [medieval trail guide](examples/tagged.exs) includes a described route map.
+Annotation tagging and PDF/UA conformance remain future work.
 
 ## Work across releases
 

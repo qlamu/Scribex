@@ -17,7 +17,8 @@ defmodule Scribex.Component do
 
     canvas = %{
       doc
-      | width: width,
+      | tagged: false,
+        width: width,
         height: height,
         left: 0,
         top: 0,

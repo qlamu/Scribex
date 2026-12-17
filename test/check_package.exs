@@ -23,11 +23,11 @@ unless metadata =~ ~r/\{<<"requirements">>,\s*\[\]\}\./,
 
 :ok = :erl_tar.extract({:binary, contents}, [:compressed, cwd: String.to_charlist(dir)])
 
-examples = ~w(dispatch page_layouts invoice report images svg charts forms multilingual)
+examples = ~w(dispatch page_layouts invoice report images svg charts forms multilingual tagged)
 scripts = Enum.map(examples, &"examples/#{&1}.exs")
 
 for path <-
-      ~w(LICENSE CHANGELOG.md README.md assets/scribex.png examples/DejaVuSans-subset.ttf examples/DejaVuSans-LICENSE.txt mix.exs) ++
+      ~w(LICENSE CHANGELOG.md README.md assets/scribex.png examples/DejaVuSans-subset.ttf examples/DejaVuSans-LICENSE.txt examples/PirataOne-Regular.ttf examples/PirataOne-OFL.txt mix.exs) ++
         scripts do
   unless File.regular?(Path.join(dir, path)), do: raise("missing package file #{path}")
 end
@@ -72,7 +72,8 @@ File.cd!(dir, fn ->
     output = Path.join(dir, "#{example}.pdf")
     System.argv([output])
     Code.require_file("examples/#{example}.exs")
-    <<"%PDF-1.4", _::binary>> = File.read!(output)
+    header = if example == "tagged", do: "%PDF-1.5", else: "%PDF-1.4"
+    <<^header::binary-size(8), _::binary>> = File.read!(output)
     IO.puts("Generated #{output} from the unpacked package")
   end
 end)

@@ -1,6 +1,6 @@
 defmodule Scribex do
   @moduledoc """
-  A dependency-free PDF 1.4 writer for Elixir. Build a document with a pipeline,
+  A dependency-free PDF writer for Elixir. Build a document with a pipeline,
   render it to a binary, or pass plain text directly to `write!/2`.
 
       doc =
@@ -60,6 +60,7 @@ defmodule Scribex do
     Layout,
     Navigation,
     Page,
+    Tagging,
     Theme,
     TrueType,
     Writer
@@ -93,6 +94,8 @@ defmodule Scribex do
             opacities: %{},
             shadings: %{},
             used: %{},
+            tagged: false,
+            lang: nil,
             compress: true,
             theme: Theme.new([]),
             page_numbers: false,
@@ -146,6 +149,7 @@ defmodule Scribex do
   @type_keys [:direction | Scribex.Typography.keys()]
   @style_keys [:style | Theme.keys()]
   @paragraph_keys [
+    :tag,
     :id,
     :bookmark,
     :level,
@@ -162,6 +166,16 @@ defmodule Scribex do
   `:letter_landscape` or `{width, height}`), `:orientation` (`:portrait` or
   `:landscape`), `:margin` (points or `{horizontal, vertical}`),
   `:title`, `:author`, `:compress`, `:page_numbers`, `:header` and `:footer`.
+
+  Set `tagged: true` to write PDF 1.5 with a logical structure tree for
+  paragraphs, headings, tables and described figures. The default is
+  untagged PDF 1.4. Supply an optional document language with `lang: "en-GB"`.
+  See [tagged PDFs](readme.html#tagged-pdfs) for reading order and limits.
+
+      iex> doc = Scribex.new(tagged: true, lang: "en")
+      iex> doc = Scribex.paragraph(doc, "Inventory", tag: :h1, style: :heading)
+      iex> Scribex.render(doc) =~ "/StructTreeRoot"
+      true
 
   Pass a `:theme` keyword list with `:colors` (hex strings or RGB tuples),
   `:spacing` (nonnegative points) and `:styles` (text options). Each section
@@ -225,6 +239,8 @@ defmodule Scribex do
         margin: 48,
         title: "",
         author: "",
+        tagged: false,
+        lang: nil,
         compress: true,
         header: nil,
         footer: nil,
@@ -242,10 +258,13 @@ defmodule Scribex do
         do: raise(ArgumentError, "#{key} must be UTF-8")
     end
 
+    Tagging.validate!(opts[:tagged], opts[:lang])
     theme = Theme.new(opts[:theme])
 
     %__MODULE__{
       theme: theme,
+      tagged: opts[:tagged],
+      lang: opts[:lang],
       table_of_contents: Navigation.contents_options(opts[:table_of_contents], theme),
       title: opts[:title],
       author: opts[:author],
@@ -540,9 +559,11 @@ defmodule Scribex do
   @doc """
   Draw a registered component at the given top-left point. An optional
   `:width` scales the component proportionally. Leaves the flow cursor in place.
+  Use `:alt` as in `image/6` to describe the whole placement in tagged PDFs.
   """
   @spec component(t(), number(), number(), atom() | String.t(), keyword()) :: t()
-  def component(doc, x, y, key, opts \\ []), do: Component.place(doc, x, y, key, opts)
+  def component(doc, x, y, key, opts \\ []),
+    do: Tagging.figure(doc, opts, &Component.place(&1, x, y, key, &2))
 
   @doc group: "Text and tables"
   @doc """
@@ -554,6 +575,10 @@ defmodule Scribex do
   Set `:style` to a preset or named theme style. Spans can select their own
   style, using only inline options (size, leading and alignment stay with
   the paragraph). Explicit span options take precedence.
+
+  In tagged PDFs the default role is `:p`, or `:h1` for `style: :heading`.
+  Override it with `:tag` set to `:p`, `:h1` through `:h6` or `:artifact` for
+  decorative text. Tags have no effect on appearance or measurement.
 
   Paragraphs and spans accept an ordered `:fallback` list of font keys,
   `kerning: true`, `:character_spacing` in points, `underline: true`,
@@ -603,7 +628,8 @@ defmodule Scribex do
   end
 
   defp paragraph_options(doc, opts) do
-    Theme.options(doc.theme, Keyword.validate!(opts, @paragraph_keys))
+    opts = Keyword.validate!(opts, @paragraph_keys)
+    Theme.options(doc.theme, Keyword.put(opts, :tag, Tagging.role!(opts)))
   end
 
   @doc group: "Text and tables"
@@ -652,17 +678,23 @@ defmodule Scribex do
   @doc """
   Draw a line with its baseline at y. For centered or right alignment, x is the
   anchor. Accepts `:style`, `:opacity` from 0 to 1 and the typography options of `paragraph/3`.
-  Set `:direction` as in `paragraph/3`. Justification requires wrapped text.
+  Set `:direction` and `:tag` as in `paragraph/3`. Justification requires wrapped text.
+  Reading order follows the order of calls, including positioned text.
   """
   @spec text(t(), number(), number(), String.t(), keyword()) :: t()
   def text(doc, x, y, text, opts \\ []) when is_number(x) and is_number(y) do
-    opts = Keyword.validate!(opts, [:style, :font, :size, :color, :align, :opacity | @type_keys])
+    opts =
+      Keyword.validate!(opts, [:tag, :style, :font, :size, :color, :align, :opacity | @type_keys])
+
     style = Layout.style(doc, Theme.options(doc.theme, opts))
 
+    path = Tagging.text(doc, Tagging.role!(opts))
     if style.align == :justify, do: raise(ArgumentError, "justification needs a paragraph width")
 
-    Graphics.opacity(doc, opts, fn page ->
-      Layout.draw_text_line(page, Layout.single_line(text, style), style, x, y, 0)
+    Tagging.mark(doc, path, fn canvas ->
+      Graphics.opacity(canvas, opts, fn page ->
+        Layout.draw_text_line(page, Layout.single_line(text, style), style, x, y, 0)
+      end)
     end)
   end
 
@@ -783,6 +815,7 @@ defmodule Scribex do
   a precomputed `Scribex.Code128` symbol. The width is the symbol's module
   count times `:module_width` (default 1.2 pt). Height defaults to 40 pt.
   Both quiet zones are included in the painted white background.
+  Use `:alt` as in `image/6` to describe the barcode in tagged PDFs.
   """
   @spec code128(t(), number(), number(), binary() | Scribex.Code128.t(), keyword()) :: t()
   def code128(doc, x, y, data, opts \\ []) when is_number(x) and is_number(y) do
@@ -792,7 +825,7 @@ defmodule Scribex do
         _ -> Scribex.Code128.encode!(data)
       end
 
-    Scribex.Code128.draw(doc, x, y, symbol, opts)
+    Tagging.figure(doc, opts, &Scribex.Code128.draw(&1, x, y, symbol, &2))
   end
 
   @doc group: "Drawing"
@@ -801,17 +834,20 @@ defmodule Scribex do
   four modules on each side. Accepts a binary or a precomputed QRCode symbol.
   Set `:module_size` in points (default 3). For a binary payload you may also
   pass `:error_correction` and `:version` as in `Scribex.QRCode.encode!/2`.
+  Use `:alt` as in `image/6` to describe the code in tagged PDFs.
   """
   @spec qr_code(t(), number(), number(), binary() | Scribex.QRCode.t(), keyword()) :: t()
   def qr_code(doc, x, y, data, opts \\ []) when is_number(x) and is_number(y) do
-    case data do
-      %Scribex.QRCode{} = symbol ->
-        Scribex.QRCode.draw(doc, x, y, symbol, opts)
+    Tagging.figure(doc, opts, fn doc, opts ->
+      case data do
+        %Scribex.QRCode{} = symbol ->
+          Scribex.QRCode.draw(doc, x, y, symbol, opts)
 
-      data when is_binary(data) ->
-        {drawing, encoding} = Keyword.split(opts, [:module_size])
-        Scribex.QRCode.draw(doc, x, y, Scribex.QRCode.encode!(data, encoding), drawing)
-    end
+        data when is_binary(data) ->
+          {drawing, encoding} = Keyword.split(opts, [:module_size])
+          Scribex.QRCode.draw(doc, x, y, Scribex.QRCode.encode!(data, encoding), drawing)
+      end
+    end)
   end
 
   @doc group: "Drawing"
@@ -836,6 +872,9 @@ defmodule Scribex do
   * `:radius` rounds the visible image, even without `:height`. Supply
     nonnegative points or a theme spacing name. The default is zero and
     the maximum is half the shorter visible side. Larger values are capped.
+  * `:alt` provides alternative text for this placement in a tagged PDF.
+    Supply a nonblank UTF-8 description up to 8192 bytes. Omit it or use
+    `alt: ""` for decoration. See [tagged PDFs](readme.html#tagged-pdfs).
 
   PNG transparency is preserved. Clipping only affects display. The complete
   image is embedded once and shared across placements, including different crops.
@@ -849,7 +888,7 @@ defmodule Scribex do
   @spec image(t(), number(), number(), binary(), number(), keyword()) :: t()
   def image(doc, x, y, bytes, width, opts)
       when is_number(x) and is_number(y) and is_binary(bytes) do
-    Image.draw(doc, x, y, bytes, width, opts)
+    Tagging.figure(doc, opts, &Image.draw(&1, x, y, bytes, width, &2))
   end
 
   @doc group: "Drawing"
@@ -873,7 +912,7 @@ defmodule Scribex do
   """
   @spec svg(t(), number(), number(), binary(), number(), keyword()) :: t()
   def svg(doc, x, y, bytes, width, opts \\ []) do
-    Scribex.SVG.draw(doc, x, y, bytes, width, opts)
+    Tagging.figure(doc, opts, &Scribex.SVG.draw(&1, x, y, bytes, width, &2))
   end
 
   @doc group: "Drawing"
@@ -888,6 +927,7 @@ defmodule Scribex do
   translucent areas overlap. The scale always includes zero. Pie and donut
   charts require nonnegative values with a positive total.
 
+  * `:alt` describes the whole chart in tagged PDFs, as in `image/6`.
   * `:colors` is a cycling palette of 1–32 RGB colors or theme names,
     one per series or slice. The default palette has six colors.
   * `:style` selects a theme text style (default `:caption`). The chart sets
@@ -914,7 +954,8 @@ defmodule Scribex do
           [{String.t(), number()}] | [{String.t(), [number()]}],
           keyword()
         ) :: t()
-  def chart(doc, x, y, type, data, opts), do: Scribex.Chart.draw(doc, x, y, type, data, opts)
+  def chart(doc, x, y, type, data, opts),
+    do: Tagging.figure(doc, opts, &Scribex.Chart.draw(&1, x, y, type, data, &2))
 
   @doc group: "Text and tables"
   @doc """
@@ -933,6 +974,10 @@ defmodule Scribex do
   section title on the page with the header and first row. If the first row is
   too tall, its first fragment stays with the heading. The heading options
   also accept `:id`, `:bookmark` and `:level`. Rows may be a stream.
+
+  Tagged PDFs keep cells in row order, including across page breaks.
+  Column labels become column headers. Repeated copies are decorative.
+  The optional heading accepts `:tag` as in `paragraph/3` and defaults to `:h2`.
 
   Wrap a cell as `{value, options}` for `:background`, `:padding`, `:align`,
   `:valign` (top, middle, bottom), `:colspan` or `:rowspan`. Omit covered cells.
@@ -1009,6 +1054,7 @@ defmodule Scribex do
   Accepts the same options as `new/1`. Build and return one document pipeline
   inside the callback, in the calling process. Once a page is flushed, continue
   from the returned document. The destination is replaced after successful completion.
+  Tagged output retains structure references for each marked fragment until finalization.
 
       Scribex.write_stream!("orders.pdf", [page_numbers: true], fn doc ->
         rows = Stream.map(1..10_000, fn n -> [n, "Pending"] end)
