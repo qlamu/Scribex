@@ -112,7 +112,7 @@ defmodule Scribex.TrueType do
 
   defp kern_tables(<<_::16, length::16, coverage::16, data::binary>>, n)
        when n > 0 and length >= 6 and length <= byte_size(data) + 6 do
-    <<table::binary-size(length - 6), rest::binary>> = data
+    <<table::binary-size(^length - 6), rest::binary>> = data
     tail = kern_tables(rest, n - 1)
 
     case table do

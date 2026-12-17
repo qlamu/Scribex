@@ -29,14 +29,15 @@ def encode(data):
     return base64.b64encode(data).decode("ascii")
 
 
-def render(source):
+def render(source, debug=False):
     # A disposable working directory and VM per request. Never pass the
     # source as command-line arguments, filenames or executable code.
     with tempfile.TemporaryDirectory() as work:
         env = {k: os.environ[k] for k in ("PATH", "LANG", "LC_ALL") if k in os.environ}
         env.update(HOME=work, ERL_CRASH_DUMP_SECONDS="0")
         result = subprocess.run(
-            WORKER, cwd=work, env=env, input=source, timeout=TIMEOUT,
+            WORKER + (["--debug"] if debug else []),
+            cwd=work, env=env, input=source, timeout=TIMEOUT,
             stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
         )
         pdf = result.stdout
@@ -105,8 +106,11 @@ class Handler(BaseHTTPRequestHandler):
             source.decode("utf-8")
         except UnicodeDecodeError:
             return self.reply(422, b"Enter UTF-8 text.")
+        debug = self.headers.get("X-Scribex-Debug", "false")
+        if debug not in ("true", "false"):
+            return self.reply(400, b"Expected a boolean debug flag.")
         try:
-            result = render(source)
+            result = render(source, debug == "true")
         except ValueError as error:
             return self.reply(422, str(error).encode())
         except subprocess.TimeoutExpired:

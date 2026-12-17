@@ -1,6 +1,7 @@
 import { examples as loadExamples, renderPDF } from "./engine.js";
 
 const byId = id => document.getElementById(id);
+const debug = byId("debug");
 const source = byId("source");
 const example = byId("example");
 const run = byId("run");
@@ -33,24 +34,25 @@ function invalidate() {
   status("Edited. Render to update the preview.");
 }
 
-async function render() {
+async function render(index = 0) {
   if (run.disabled) return;
   const input = source.value;
-  run.disabled = reset.disabled = example.disabled = true;
+  debug.disabled = run.disabled = reset.disabled = example.disabled = true;
+  byId("guides").hidden = !debug.checked;
   invalidate();
   status("Rendering locally…");
   try {
-    const result = await renderPDF(input);
+    const result = await renderPDF(input, debug.checked);
     if (source.value !== input) return;
     pages = result.pages;
     download.href = "data:application/pdf;base64," + result.pdf;
     download.hidden = false;
-    showPage(0);
+    showPage(Math.min(index, pages.length - 1));
     status("Rendered locally. Edit the source and press Ctrl or Command + Enter to try again.");
   } catch (error) {
     if (source.value === input) status(error.message, true);
   } finally {
-    run.disabled = reset.disabled = example.disabled = false;
+    debug.disabled = run.disabled = reset.disabled = example.disabled = false;
   }
 }
 
@@ -72,7 +74,8 @@ source.onkeydown = event => {
 };
 byId("prev").onclick = () => showPage(current - 1);
 byId("next").onclick = () => showPage(current + 1);
-run.onclick = render;
+run.onclick = () => render();
+debug.onchange = () => render(preview.hidden ? 0 : current);
 example.onchange = load;
 reset.onclick = () => {
   delete drafts[example.value];

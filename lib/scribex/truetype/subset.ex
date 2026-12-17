@@ -86,7 +86,7 @@ defmodule Scribex.TrueType.Subset do
       end
 
     if byte_size(rest) < args + transform, do: raise(ArgumentError, "truncated composite glyph")
-    <<params::binary-size(args + transform), tail::binary>> = rest
+    <<params::binary-size(^args + ^transform), tail::binary>> = rest
     next = if (flags &&& 0x20) != 0, do: components(tail), else: [tail]
     [<<flags::16>>, id, params | next]
   end
@@ -163,7 +163,7 @@ defmodule Scribex.TrueType.Subset do
   defp pad(bytes), do: bytes <> :binary.copy(<<0>>, rem(4 - rem(byte_size(bytes), 4), 4))
 
   defp replace(data, offset, value) do
-    <<prefix::binary-size(offset), _::binary-size(byte_size(value)), tail::binary>> = data
+    <<prefix::binary-size(^offset), _::binary-size(byte_size(^value)), tail::binary>> = data
     prefix <> value <> tail
   end
 end

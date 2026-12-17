@@ -1,6 +1,6 @@
 defmodule Scribex.Writer do
   @moduledoc false
-  alias Scribex.{Font, Layout, Navigation, Page, Tagging}
+  alias Scribex.{Debug, Font, Layout, Navigation, Page, Tagging}
 
   @empty_form %{font: nil, names: MapSet.new(), ids: []}
   @header <<"%PDF-1.4\n%", 226, 227, 207, 211, "\n">>
@@ -662,7 +662,8 @@ defmodule Scribex.Writer do
       Tagging.artifact(doc.tagged, region_command(name))
     end
 
-    {[region.(:header), body, region.(:footer)], tags}
+    guides = if doc.debug, do: Tagging.artifact(doc.tagged, Debug.page(layout)), else: []
+    {[region.(:header), body, region.(:footer), guides], tags}
   end
 
   defp region_command(nil), do: []

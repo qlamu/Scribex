@@ -4,8 +4,10 @@ export async function examples() {
   return response.json();
 }
 
-export async function renderPDF(source) {
-  const response = await fetch("/render", { method: "POST", body: source });
+export async function renderPDF(source, debug) {
+  const response = await fetch("/render", {
+    method: "POST", body: source, headers: { "X-Scribex-Debug": String(debug) }
+  });
   if (!response.ok) throw new Error(await response.text());
   return response.json();
 }

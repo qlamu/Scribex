@@ -1,6 +1,6 @@
 defmodule Scribex.Table.Grid do
   @moduledoc false
-  alias Scribex.{Bidi, Layout, TextLayout, Theme}
+  alias Scribex.{Bidi, Debug, Layout, TextLayout, Theme}
 
   def columns([], _), do: raise(ArgumentError, "table needs at least one column")
 
@@ -143,6 +143,8 @@ defmodule Scribex.Table.Grid do
     n
   end
 
+  @width_error "column widths must fit the page and leave room for text"
+
   # A single bounded sample works for one-shot streams as well as lists.
   # Wide spanning cells wrap to their combined width after sizing.
   def widths(doc, table, sample) do
@@ -150,7 +152,7 @@ defmodule Scribex.Table.Grid do
     available = Layout.width(doc)
 
     fixed = Enum.sum(for w <- specs, is_number(w), do: w)
-    if fixed > available + 1.0e-8, do: invalid_widths!()
+    if fixed > available + 1.0e-8, do: Debug.exceeds!(doc, @width_error, :width, fixed, available)
 
     if Enum.all?(specs, &is_number/1) do
       specs
@@ -176,14 +178,14 @@ defmodule Scribex.Table.Grid do
             )
         end
 
-      distribute(specs, measurements, available - fixed)
+      distribute(doc, specs, measurements, available - fixed)
     end
   end
 
-  defp distribute(specs, measurements, space) do
+  defp distribute(doc, specs, measurements, space) do
     indexed = Enum.with_index(specs)
     minimum = Enum.sum(for {_, {min, _}} <- measurements, do: min)
-    if minimum > space + 1.0e-8, do: invalid_widths!()
+    if minimum > space + 1.0e-8, do: Debug.exceeds!(doc, @width_error, :width, minimum, space)
 
     extra =
       for {:auto, i} <- indexed do
@@ -229,5 +231,5 @@ defmodule Scribex.Table.Grid do
   end
 
   def invalid_widths!,
-    do: raise(ArgumentError, "column widths must fit the page and leave room for text")
+    do: raise(ArgumentError, @width_error)
 end

@@ -1,6 +1,6 @@
 defmodule Scribex.Columns do
   @moduledoc false
-  alias Scribex.Layout
+  alias Scribex.{Debug, Layout}
 
   def draw(%{group: {:positioned, _, _}}, _, _, _),
     do: raise(ArgumentError, "columns require flow layout")
@@ -56,7 +56,7 @@ defmodule Scribex.Columns do
     token = columns.token
 
     case callback.(%{doc | columns: columns}) do
-      %Scribex{columns: %{token: ^token}} = result -> result
+      %Scribex{columns: %{token: ^token}} = result -> Debug.column(result)
       _ -> raise ArgumentError, "column callback must return the supplied document pipeline"
     end
   end
@@ -68,6 +68,7 @@ defmodule Scribex.Columns do
 
   def advance(%{columns: %{step: step} = flow} = doc, needed) do
     if flow.index + 1 < flow.count and flow.top + needed <= Layout.body_bottom(doc) + 1.0e-8 do
+      doc = Debug.column(doc)
       index = flow.index + 1
       flow = %{flow | index: index, bottom: max(flow.bottom, doc.cursor)}
       %{doc | left: flow.first + index * step, cursor: flow.top, columns: flow}
@@ -81,6 +82,9 @@ defmodule Scribex.Columns do
   def reset(%{columns: %{first: left} = flow} = page) do
     %{page | left: left, columns: %{flow | index: 0, top: page.cursor, bottom: page.cursor}}
   end
+
+  def reset(%{columns: %{top: _} = flow} = page),
+    do: %{page | columns: %{flow | top: page.cursor}}
 
   def reset(page), do: page
 
@@ -112,7 +116,7 @@ defmodule Scribex.Columns do
             links: []
         }
 
-        column = run(blank, %{token: make_ref(), width: width}, callback)
+        column = run(blank, %{token: make_ref(), width: width, top: blank.cursor}, callback)
         cell = Map.take(column, [:page_index, :cursor, :ops, :links, :marks, :finished])
 
         {column, x + width + gap, [cell | cells],

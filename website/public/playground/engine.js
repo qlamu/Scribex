@@ -18,7 +18,7 @@ export async function examples() {
   return Object.fromEntries(entries);
 }
 
-async function generate(source) {
+async function generate(source, debug) {
   const { Popcorn } = await import("./runtime/index.mjs");
   const vm = new Popcorn({
     beam: { maxMemory: { desktop: "128M", mobile: "128M" } },
@@ -26,7 +26,7 @@ async function generate(source) {
   });
   try {
     await vm.boot();
-    const [status, value] = await vm.call("scribex", source, { timeoutMs: 5000 });
+    const [status, value] = await vm.call("scribex", [source, debug], { timeoutMs: 5000 });
     if (status !== "ok") throw new Error(value);
     return value;
   } finally {
@@ -70,8 +70,8 @@ async function renderPages(doc) {
   return pages;
 }
 
-export async function renderPDF(source) {
+export async function renderPDF(source, debug) {
   if (new TextEncoder().encode(source).length > 8192) throw new Error("Enter up to 8192 bytes of UTF-8.");
-  const pdf = await generate(source);
+  const pdf = await generate(source, debug);
   return { pdf, pages: await preview(pdf) };
 }

@@ -1,7 +1,7 @@
 defmodule Scribex.MixProject do
   use Mix.Project
 
-  @version "1.8.0"
+  @version "1.9.0"
   @source_url "https://github.com/qlamu/Scribex"
 
   def project do
@@ -10,6 +10,7 @@ defmodule Scribex.MixProject do
       version: @version,
       elixir: "~> 1.15",
       name: "Scribex",
+      test_ignore_filters: ["test/check_package.exs"],
       description:
         "Generate PDFs in pure Elixir with flowing text, tables, graphics, optional tagging and streaming output.",
       source_url: @source_url,
@@ -22,7 +23,7 @@ defmodule Scribex.MixProject do
         files:
           ~w(lib/**/*.ex examples/*.exs examples/DejaVuSans-subset.ttf examples/DejaVuSans-LICENSE.txt examples/PirataOne-Regular.ttf examples/PirataOne-OFL.txt assets/scribex.png mix.exs .formatter.exs README.md COOKBOOK.md CHANGELOG.md LICENSE)
       ],
-      deps: [{:ex_doc, "~> 0.38.0", only: :docs, runtime: false}],
+      deps: [{:ex_doc, "~> 0.40.5", only: :docs, runtime: false}],
       docs: [
         main: "readme",
         assets: %{"assets" => "assets"},

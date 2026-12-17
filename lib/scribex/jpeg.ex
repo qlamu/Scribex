@@ -15,7 +15,7 @@ defmodule Scribex.JPEG do
 
   defp frame(<<0xFF, marker, length::16, rest::binary>>)
        when length >= 2 and length - 2 <= byte_size(rest) do
-    <<payload::binary-size(length - 2), tail::binary>> = rest
+    <<payload::binary-size(^length - 2), tail::binary>> = rest
 
     case {marker, payload} do
       {sof, <<8, h::16, w::16, c, components::binary>>}

@@ -27,6 +27,8 @@ small thumbnails made with native Scribex. Only the playground loads
   The website and [local editor](../playground/README.md) share their
   HTML, CSS, controls and three example scripts. The browser replaces
   the Python endpoints with [engine.js](public/playground/engine.js).
+- **Debug layout** sends a boolean alongside the source to the same
+  renderer. The guides are part of the preview and the downloaded PDF.
 - Each render boots a new worker with 128 MiB of Wasm linear memory.
   After startup the render call has five seconds. The worker is terminated
   on success or failure. PDF.js previews up to four pages from the same

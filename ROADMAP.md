@@ -52,6 +52,48 @@ Annotation tagging and PDF/UA conformance remain future work.
 templates with recipes for invoices, résumés, magazines, certificates,
 tickets and financial reports.
 
+1.9.0 adds [layout debugging](README.md#layout-debugging) to both writers
+and both playgrounds. Use `debug: true` to see page margins, repeating
+regions, text bounds, table cells and spacing. Red outlines flag text
+overflow. Try **Debug layout** on the invoice and compare the result
+with the [proof sheet](examples/debug.exs).
+
+The Elixir 1.20 compatibility work proposed for 1.8.1 shipped with 1.9.0.
+CI now checks Elixir 1.20 and OTP 29 alongside the older supported toolchains.
+
+## Proposed milestones
+
+### 1.10.0 · Advanced tables
+
+Explore conditional cell styles, repeating group headers and nested tables.
+Define how they interact with row spans, split rows, repeated headings and
+one-pass row streams. Test memory use on large reports.
+
+### 1.11.0 · Advanced typography
+
+Prototype OpenType substitution and positioning for Arabic joining and
+marks, then Indic reordering and conjuncts. Compare glyph placement, line
+breaking and extracted Unicode against independently shaped fixtures.
+
+### 1.12.0 · Archival documents
+
+Choose an initial PDF/A profile. Identify its PDF version, font embedding,
+color and XMP metadata requirements. Verify sample documents with an
+independent conformance validator before claiming support.
+
+### 1.13.0 · Accessibility
+
+Extend the structure tree to annotations and accessible form fields.
+Test reading order, field labels and keyboard navigation with assistive
+technology and validate against a selected PDF/UA profile.
+
+### 1.14.0 · Document security
+
+Investigate encryption, permissions and digital signatures separately.
+Document the PDF versions, viewer compatibility, key handling and external
+verification each needs. Evaluate how signing interacts with streaming and
+how encryption affects archival conformance before committing to an API.
+
 ## Work across releases
 
 - Implemented in this checkout. The [visual regression test](test/visual_test.exs)
@@ -63,10 +105,9 @@ tickets and financial reports.
   three editable examples and a restricted set of Scribex calls. The website
   runs a fresh Popcorn WebAssembly VM in the browser for each render, with
   limits on input, memory, time and output.
-
-## Longer-term research
-
-Evaluate PDF/A profiles, digital signatures, encryption and advanced
-typography separately. For each, identify the PDF version requirements,
-compatibility trade-offs and independent validation tools before scheduling
-a release.
+- Improve the playground editor with syntax highlighting, completion and
+  debounced previews. Keep manual rendering available for slower devices.
+- Explore more editable templates, optional shareable URLs and dark mode.
+  Keep drafts local by default and explain what a shared link contains.
+- Test Firefox and Safari alongside Chromium. Measure cold and warm starts
+  and evaluate caching runtime assets while keeping each render isolated.

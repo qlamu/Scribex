@@ -48,6 +48,17 @@ class PlaygroundTest(unittest.TestCase):
             for page in result["pages"]:
                 self.assertTrue(base64.b64decode(page).startswith(b"\x89PNG"))
 
+    def test_debug_layout(self):
+        sample = b'Scribex.new() |> Scribex.paragraph("Draft") |> Scribex.render()'
+        plain = json.loads(self.request(sample))
+        debug = json.loads(self.request(sample, **{"X-Scribex-Debug": "true"}))
+        self.assertNotEqual(debug["pages"], plain["pages"])
+        self.assertEqual(debug, json.loads(self.request(sample.replace(b"new()", b"new(debug: true)"))))
+        self.assertEqual(plain, json.loads(self.request(sample, **{"X-Scribex-Debug": "false"})))
+        self.request(sample, status=400, **{"X-Scribex-Debug": "invalid"})
+        invalid = sample.replace(b"new()", b"new(debug: 1)")
+        self.assertIn(b"boolean", self.request(invalid, status=422, **{"X-Scribex-Debug": "true"}))
+
     def test_http_boundary(self):
         self.request(path="/../mix.exs", status=404)
         self.request(b"x", Origin="https://example.org", status=403)

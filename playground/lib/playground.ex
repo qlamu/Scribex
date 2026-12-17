@@ -11,7 +11,7 @@ defmodule Playground do
     circle: 3,
     table: 2
   }
-  @names ~w(Scribex new render size margin orientation title page_numbers
+  @names ~w(Scribex new render debug size margin orientation title page_numbers
             a4 letter landscape portrait style heading body caption font
             times times_bold times_italic times_bold_italic courier courier_bold
             courier_oblique courier_bold_oblique helvetica helvetica_bold
@@ -21,13 +21,13 @@ defmodule Playground do
             horizontal vertical all none border_color border_width auto flex)a
   @symbols Map.new(@names ++ Map.keys(@calls), &{Atom.to_string(&1), &1})
 
-  def render(source) do
+  def render(source, debug \\ false) when is_boolean(debug) do
     Process.flag(:max_heap_size, %{size: 2_000_000, kill: true, error_logger: false})
 
     unless is_binary(source) and byte_size(source) <= 8192 and String.valid?(source),
       do: raise(ArgumentError, "Enter up to 8192 bytes of UTF-8.")
 
-    pdf = source |> parse() |> build() |> Scribex.to_iodata()
+    pdf = source |> parse() |> build(debug) |> Scribex.to_iodata()
     if IO.iodata_length(pdf) > 524_288, do: raise(ArgumentError, "PDF exceeds 512 KiB.")
     {:ok, pdf}
   rescue
@@ -63,22 +63,28 @@ defmodule Playground do
 
   defp call(_), do: raise(ArgumentError, "Use one pipeline of Scribex calls.")
 
-  defp build([{:new, _, _} = first | rest]) do
+  defp build([{:new, _, _} = first | rest], debug) do
     case List.pop_at(rest, -1) do
-      {{:render, _, []}, steps} -> Enum.reduce([first | steps], nil, &step/2)
+      {{:render, _, []}, steps} -> Enum.reduce(steps, step(first, nil, debug), &step/2)
       _ -> raise ArgumentError, "End with |> Scribex.render()."
     end
   end
 
-  defp build(_), do: raise(ArgumentError, "Start with Scribex.new().")
+  defp build(_, _), do: raise(ArgumentError, "Start with Scribex.new().")
 
-  defp step({name, line, args}, doc) do
+  defp step({name, line, args}, doc, debug \\ false) do
     args = Enum.map(args, &literal(&1, 0))
 
     cond do
       name == :new and is_nil(doc) ->
         opts = options(args, 0)
         page_size!(Keyword.get(opts, :size, :a4))
+
+        opts =
+          if debug and is_boolean(Keyword.get(opts, :debug, false)),
+            do: Keyword.put(opts, :debug, true),
+            else: opts
+
         Scribex.new(opts)
 
       is_map_key(@calls, name) ->

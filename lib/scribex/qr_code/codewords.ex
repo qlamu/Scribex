@@ -163,7 +163,7 @@ defmodule Scribex.QRCode.Codewords do
     {blocks, <<>>} =
       Enum.map_reduce(1..count, data, fn i, remaining ->
         len = if i <= short_count, do: short, else: short + 1
-        <<chunk::binary-size(len), tail::binary>> = remaining
+        <<chunk::binary-size(^len), tail::binary>> = remaining
         {{chunk, correction(chunk, divisor)}, tail}
       end)
 

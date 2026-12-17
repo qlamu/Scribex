@@ -82,7 +82,7 @@ defmodule Scribex.SVG.XML do
       <<"</", rest::binary>> ->
         size = byte_size(name)
 
-        with <<^name::binary-size(size), tail::binary>> <- rest,
+        with <<^name::binary-size(^size), tail::binary>> <- rest,
              <<">", more::binary>> <- whitespace(tail) do
           {{name, attrs, Enum.reverse(acc)}, more, remaining}
         else

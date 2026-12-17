@@ -16,6 +16,11 @@ or [story](examples/book.exs). Choose **Render PDF** or press Ctrl/Command
 to compare drafts. **Reset** restores the selected example and reloading
 the tab clears all edits.
 
+Choose **Debug layout** to inspect margins, text bounds, table cells,
+spacing and overflow in the preview and download. The switch preserves
+your draft and selected page. If the source sets `debug: true`, remove
+that option as well to generate a clean PDF.
+
 ## What you can write
 
 Start with `Scribex.new()` and finish with `|> Scribex.render()`. Use

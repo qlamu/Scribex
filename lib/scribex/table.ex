@@ -1,6 +1,6 @@
 defmodule Scribex.Table do
   @moduledoc false
-  alias Scribex.{Columns, Layout, Navigation, Page, Tagging, Theme}
+  alias Scribex.{Columns, Debug, Layout, Navigation, Page, Tagging, Theme}
   alias Scribex.Table.Grid
 
   @epsilon 1.0e-8
@@ -107,8 +107,7 @@ defmodule Scribex.Table do
     header = wrap(doc, [table.labels], edges) |> Tagging.rows(structure, true)
     header_height = hd(heights(header))
 
-    if header_height > Layout.max_capacity(doc) + @epsilon,
-      do: raise(ArgumentError, "table header is taller than the page")
+    Layout.check_height!(doc, header_height, "table header is taller than the page")
 
     Map.merge(table, %{
       edges: edges,
@@ -231,8 +230,7 @@ defmodule Scribex.Table do
   defp start(doc, table, height) do
     needed = table.heading.height + table.header_height + height
 
-    if needed > Layout.max_capacity(doc) + @epsilon,
-      do: raise(ArgumentError, "table heading and header must fit on one page")
+    Layout.check_height!(doc, needed, "table heading and header must fit on one page")
 
     page = doc |> Layout.ensure_room(needed) |> Navigation.place(table.heading.entry)
 
@@ -246,7 +244,14 @@ defmodule Scribex.Table do
 
   defp draw_header(doc, table, repeat? \\ true) do
     if table.header_height > Layout.remaining(doc) + @epsilon,
-      do: raise(ArgumentError, "table header is taller than the page")
+      do:
+        Debug.exceeds!(
+          doc,
+          "table header is taller than the page",
+          :height,
+          table.header_height,
+          Layout.remaining(doc)
+        )
 
     if repeat? and doc.tagged do
       Tagging.mark(doc, nil, &draw_rows(&1, table, table.header, [table.header_height], true))
@@ -383,6 +388,9 @@ defmodule Scribex.Table do
   end
 
   defp draw_cell({cell, top, bottom}, doc) do
+    doc =
+      if doc.debug, do: Debug.box(doc, :cell, cell.x, top, cell.width, bottom - top), else: doc
+
     style = cell.style
     extra = bottom - top - 2 * cell.padding - cell.count * style.leading
 

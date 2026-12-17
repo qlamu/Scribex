@@ -94,7 +94,7 @@ defmodule Scribex.Typography do
     if natural * scale == advance do
       chunks(bytes, tail, scale, stride, n, acc)
     else
-      <<part::binary-size(n), rest::binary>> = bytes
+      <<part::binary-size(^n), rest::binary>> = bytes
       item = ["<", Base.encode16(part), "> ", offset(cp, natural - advance / scale), " "]
       chunks(rest, tail, scale, stride, 0, [item | acc])
     end

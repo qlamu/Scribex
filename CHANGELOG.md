@@ -1,12 +1,17 @@
 # Changelog
 
-## Unreleased
+## 1.9.0
 
+- Added `debug: true` for buffered and streaming PDFs, printable layout
+  guides, red text overflow markers and dimensions in layout errors.
+  Both playgrounds can toggle the guides without editing the source.
+- Fixed Elixir 1.20 bitstring warnings, updated the docs-only ExDoc
+  dependency and added Elixir 1.20 with OTP 29 to the test matrix.
 - Added a playground with an editable poster, invoice and two-page story.
   The website prototype runs Scribex in the browser using Popcorn and
   WebAssembly, with PDF.js previews and PDF downloads. The local editor
   uses the same restricted Elixir pipelines. Both run each render in a
-  fresh VM. Library dependencies are unchanged.
+  fresh VM. PDF generation still has no runtime dependencies.
 - Added visual regression checks for a two-page report in both writers. CI
   saves image comparisons on failure and records throughput, peak resident
   memory and PDF size for the same 10,000-row table in each writer.

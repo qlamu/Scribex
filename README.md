@@ -11,13 +11,13 @@ Generate PDFs directly in Elixir. The default format is PDF 1.4. Scribex uses El
 Add [Scribex from Hex](https://hex.pm/packages/scribex) to `deps/0` in your application's `mix.exs` and run `mix deps.get`.
 
 ```elixir
-{:scribex, "~> 1.0"}
+{:scribex, "~> 1.9"}
 ```
 
-This constraint accepts 1.x releases. Themes require 1.1.0 or later. Containers, rows and grids require 1.2.0 or later. Image fitting and SVG require 1.3.0 or later. Vector charts require 1.4.0 or later. Interactive documents require 1.5.0 or later. Bidirectional layout and Arabic shaping require 1.6.0 or later. Tagged PDFs require 1.7.0 or later. To pin a GitHub release instead, use the following dependency.
+This constraint accepts 1.x releases starting at 1.9.0. Themes require 1.1.0 or later. Containers, rows and grids require 1.2.0 or later. Image fitting and SVG require 1.3.0 or later. Vector charts require 1.4.0 or later. Interactive documents require 1.5.0 or later. Bidirectional layout and Arabic shaping require 1.6.0 or later. Tagged PDFs require 1.7.0 or later. Layout debugging requires 1.9.0 or later. To pin this exact Hex release, use the following dependency.
 
 ```elixir
-{:scribex, github: "qlamu/Scribex", tag: "v1.8.0"}
+{:scribex, "== 1.9.0"}
 ```
 
 ### Upgrading to 1.0
@@ -68,13 +68,15 @@ Scribex.new(size: {360, 240}, margin: 24)
 |> Scribex.render()
 ```
 
+Choose **Debug layout** to redraw the current page with [layout guides](#layout-debugging). The switch leaves the source untouched and includes the guides in the download.
+
 Both editors accept one pipeline with literal arguments and a subset of Scribex calls. Each render starts a fresh Elixir VM. Keep the Python server on loopback for personal use. See the [playground guide](https://github.com/qlamu/Scribex/tree/main/playground) for supported syntax, resource limits and isolation details.
 
 ## Templates and cookbook
 
 Choose an invoice, résumé, magazine, certificate, conference ticket or financial report in the [gallery](https://qlamu.github.io/Scribex/#examples). Each template pairs a PDF with the runnable script that generated it. The [cookbook](COOKBOOK.md) explains how to adapt the layout and sample data.
 
-Scribex 1.8.0 bundles all six templates. From the repository root, try a certificate with a custom recipient.
+Scribex has bundled all six templates since 1.8.0. From the repository root, try a certificate with a custom recipient.
 
 ```sh
 mix run examples/certificate.exs certificate.pdf "Ana García"
@@ -281,6 +283,41 @@ end)
 - **Limits** are 1,024 categories and 12 series, or 32 slices. Each chart needs a nonempty list. Use single-line UTF-8 labels of 1–128 bytes, and numbers that are zero or have absolute values between 1e-12 and 1e12 inclusive. Coordinates and dimensions are limited to one billion points in magnitude. Invalid input and boxes too small for the plot or legend raise `ArgumentError`.
 
 Run `mix run examples/charts.exs charts.pdf` to generate a one-page report with all five chart types.
+
+### Layout debugging
+
+Starting with Scribex 1.9.0, pass `debug: true` to `Scribex.new/1` or
+`Scribex.write_stream!/3`. The default is `false`. Run
+`mix run examples/debug.exs tmp/debug.pdf` for a proof sheet with an intentional
+overflow, or try this in the playground.
+
+```elixir
+Scribex.new(debug: true, size: {320, 180}, margin: 20)
+|> Scribex.paragraph("Proof sheet", style: :heading)
+|> Scribex.space(14)
+|> Scribex.table([{"Item", 200}, {"Qty", 80, :right}], [["Prints", "4"]])
+|> Scribex.render()
+```
+
+| Guide | What it shows |
+| --- | --- |
+| Dashed pink | Page margins |
+| Dashed violet | Header and footer areas, containers, used column space, kept groups and flow blocks |
+| Blue | Text advance and line height after alignment |
+| Green | Table cells, including padding and split fragments |
+| Dotted orange | Explicit vertical space and grid row gaps |
+| Red | A line exceeds its allotted width or extends outside the page |
+
+Guides are printable PDF strokes. Turn debugging off for final output and
+remove any explicit `debug: true` in the playground source. Debugging adds
+drawing commands and can increase file size. It leaves cursor movement,
+pagination and the structure tree unchanged. Some layout errors also report
+the requested and available dimensions in points.
+
+Text bounds use layout metrics, so individual glyphs can extend beyond them.
+Overflow checks use local coordinates before graphics transforms and clipping.
+Positioned text can use the margins. The guides do not detect collisions or
+inspect arbitrary drawing paths. Later fills can cover earlier guides.
 
 ### Measuring and keeping content together
 

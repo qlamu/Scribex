@@ -61,6 +61,25 @@ try {
       if (name === "book") {
         await page.click("#next");
         assert.equal(await page.innerText("#count"), "2 / 2");
+      }
+      const original = await page.getAttribute("#download", "href");
+      const preview = await page.getAttribute("#preview", "src");
+      await page.check("#debug");
+      await ready();
+      assert(await page.isVisible("#guides"));
+      assert.notEqual(await page.getAttribute("#preview", "src"), preview);
+      assert.equal(await page.inputValue("#source"), await readFile(path + ".exs", "utf8"));
+      const guided = await page.getAttribute("#download", "href");
+      assert(!pixels(Buffer.from(guided.split(",")[1], "base64")).equals(pixels(pdf)));
+      if (name === "invoice") {
+        await page.screenshot({ path: out + "/debug-" + width + ".png", fullPage: true });
+      }
+      await page.uncheck("#debug");
+      await ready();
+      assert.equal(await page.getAttribute("#download", "href"), original);
+      assert.equal(await page.getAttribute("#preview", "src"), preview);
+      if (name === "book") {
+        assert.equal(await page.innerText("#count"), "2 / 2");
         await page.click("#prev");
       }
     }

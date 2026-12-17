@@ -9,9 +9,9 @@ defmodule ScribexPlayground do
   def init(nil), do: {:ok, nil}
 
   @impl GenServer
-  def handle_call(source, _from, nil) do
+  def handle_call([source, debug], _from, nil) do
     reply =
-      case Playground.render(source) do
+      case Playground.render(source, debug) do
         {:ok, pdf} -> ["ok", pdf |> IO.iodata_to_binary() |> Base.encode64()]
         {:error, message} -> ["error", message]
       end

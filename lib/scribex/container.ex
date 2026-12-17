@@ -1,6 +1,6 @@
 defmodule Scribex.Container do
   @moduledoc false
-  alias Scribex.{Columns, Layout, Page, Theme}
+  alias Scribex.{Columns, Debug, Layout, Page, Theme}
 
   def draw(doc, opts, build) do
     options!(opts)
@@ -83,7 +83,16 @@ defmodule Scribex.Container do
 
     width = Layout.positive!(opts[:width], :width)
     extra = Layout.width(doc) - width
-    if extra < 0, do: raise(ArgumentError, "container exceeds the available width")
+
+    if extra < 0,
+      do:
+        Debug.exceeds!(
+          doc,
+          "container exceeds the available width",
+          :width,
+          width,
+          Layout.width(doc)
+        )
 
     offset =
       case opts[:align] do
@@ -190,6 +199,7 @@ defmodule Scribex.Container do
 
     page =
       if Layout.remaining(parent) + 1.0e-8 >= height + gap do
+        parent = Debug.space(parent, gap)
         %{parent | cursor: parent.cursor + gap}
       else
         Columns.advance(parent, height)
@@ -199,7 +209,11 @@ defmodule Scribex.Container do
     left = page.left + frame.offset
     dx = left + frame.x - doc.left
     dy = top - page.cursor - frame.y
-    page |> paint(frame, left, height) |> Layout.place(doc, dx, dy, height)
+    placed = page |> paint(frame, left, height) |> Layout.place(doc, dx, dy, height)
+
+    if page.debug and height > 0,
+      do: Debug.box(placed, :region, left, page.cursor, frame.width, height),
+      else: placed
   end
 
   defp paint(page, %{fill: nil, border: nil}, _, _), do: page

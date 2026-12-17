@@ -53,6 +53,7 @@ defmodule Scribex do
     Columns,
     Component,
     Container,
+    Debug,
     Font,
     Graphics,
     Image,
@@ -94,6 +95,7 @@ defmodule Scribex do
             opacities: %{},
             shadings: %{},
             used: %{},
+            debug: false,
             tagged: false,
             lang: nil,
             compress: true,
@@ -167,6 +169,14 @@ defmodule Scribex do
   `:landscape`), `:margin` (points or `{horizontal, vertical}`),
   `:title`, `:author`, `:compress`, `:page_numbers`, `:header` and `:footer`.
 
+  Set `debug: true` to draw printable guides around margins, regions, text,
+  cells and gaps. Red outlines flag text overflow. This defaults to `false`.
+  See [layout debugging](readme.html#layout-debugging) for limits.
+
+      iex> doc = Scribex.new(debug: true) |> Scribex.paragraph("Draft")
+      iex> String.starts_with?(Scribex.render(doc), "%PDF-")
+      true
+
   Set `tagged: true` to write PDF 1.5 with a logical structure tree for
   paragraphs, headings, tables and described figures. The default is
   untagged PDF 1.4. Supply an optional document language with `lang: "en-GB"`.
@@ -239,6 +249,7 @@ defmodule Scribex do
         margin: 48,
         title: "",
         author: "",
+        debug: false,
         tagged: false,
         lang: nil,
         compress: true,
@@ -248,6 +259,7 @@ defmodule Scribex do
         page_numbers: false
       )
 
+    unless is_boolean(opts[:debug]), do: raise(ArgumentError, "debug must be boolean")
     unless is_boolean(opts[:compress]), do: raise(ArgumentError, "compress must be boolean")
 
     unless is_list(opts[:first_page]),
@@ -263,6 +275,7 @@ defmodule Scribex do
 
     %__MODULE__{
       theme: theme,
+      debug: opts[:debug],
       tagged: opts[:tagged],
       lang: opts[:lang],
       table_of_contents: Navigation.contents_options(opts[:table_of_contents], theme),
@@ -509,8 +522,7 @@ defmodule Scribex do
   def ensure_space(doc, name) when is_atom(name), do: ensure_space(doc, spacing(doc, name))
 
   def ensure_space(doc, height) when is_number(height) and height >= 0 do
-    if height > Layout.max_capacity(doc) + 1.0e-8,
-      do: raise(ArgumentError, "space exceeds the page body")
+    Layout.check_height!(doc, height, "space exceeds the page body")
 
     Layout.ensure_room(doc, height)
   end
@@ -522,7 +534,7 @@ defmodule Scribex do
   @spec space(t(), number() | atom()) :: t()
   def space(doc, height) do
     height = Theme.points(doc.theme, height)
-    page = ensure_space(doc, height)
+    page = doc |> ensure_space(height) |> Debug.space(height)
     %{page | cursor: page.cursor + height}
   end
 
@@ -691,11 +703,8 @@ defmodule Scribex do
     path = Tagging.text(doc, Tagging.role!(opts))
     if style.align == :justify, do: raise(ArgumentError, "justification needs a paragraph width")
 
-    Tagging.mark(doc, path, fn canvas ->
-      Graphics.opacity(canvas, opts, fn page ->
-        Layout.draw_text_line(page, Layout.single_line(text, style), style, x, y, 0)
-      end)
-    end)
+    line = Layout.single_line(text, style)
+    Layout.draw_text_line(doc, line, Map.put(style, :structure, path), x, y, 0, opts)
   end
 
   @doc group: "Drawing"

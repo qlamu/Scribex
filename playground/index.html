@@ -16,6 +16,7 @@
   <main>
     <div class="intro">
       <h1>Playground</h1>
+      <label class="debug"><input type="checkbox" id="debug" disabled> Debug layout</label>
       <label>Example
         <select id="example">
           <option value="poster">Exhibition poster</option>
@@ -24,6 +25,10 @@
         </select>
       </label>
     </div>
+    <p id="guides" hidden>
+      <span>Margins</span><span>Text</span><span>Cells</span><span>Spacing</span><span>Overflow</span>
+      Guides appear in the downloaded PDF.
+    </p>
     <div class="workbench">
       <section>
         <div class="bar">
@@ -54,6 +59,8 @@
         <code>add_page</code>, <code>text</code>, <code>line</code>, <code>rect</code> or
         <code>circle</code>. Use literal values and built-in fonts.
         Variables, interpolation, callbacks and file access are unavailable.</p>
+      <p>Debug layout renders again with <code>debug: true</code> without changing the source.
+        If you set it in <code>Scribex.new</code>, remove it there to turn the guides off.</p>
       <p>Use up to 8 KiB of source, 64 steps, four pages and 512 KiB of PDF.
         Numbers range from 0 to 2000 and page sides start at 72 points.
         Rendering and preview each have five seconds. Press Ctrl or Command + Enter to render.</p>

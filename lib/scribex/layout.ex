@@ -3,6 +3,8 @@ defmodule Scribex.Layout do
   alias Scribex.{
     Bidi,
     Columns,
+    Debug,
+    Graphics,
     Font,
     InlineText,
     Navigation,
@@ -44,7 +46,7 @@ defmodule Scribex.Layout do
 
   def new_page(doc, opts) do
     layout = Page.next(doc, opts)
-    doc |> finish_page() |> Page.start(layout) |> Columns.reset()
+    doc |> Debug.column() |> finish_page() |> Page.start(layout) |> Columns.reset()
   end
 
   defp finish_page(%{output: nil} = doc),
@@ -66,6 +68,13 @@ defmodule Scribex.Layout do
   def remaining(doc), do: body_bottom(doc) - doc.cursor
   def capacity(doc), do: body_bottom(doc) - body_top(doc)
   def max_capacity(doc), do: max(capacity(doc), capacity(Page.following(doc)))
+
+  def check_height!(doc, height, message, tolerance \\ 1.0e-8) do
+    available = max_capacity(doc)
+
+    if height > available + tolerance,
+      do: Debug.exceeds!(doc, message, :height, height, available)
+  end
 
   def style(doc, opts) do
     font = Keyword.get(opts, :font, :helvetica)
@@ -262,7 +271,11 @@ defmodule Scribex.Layout do
 
     height = group.cursor - top
     page = ensure_room(doc, height)
-    place(page, group, page.left - doc.left, top - page.cursor, height)
+    placed = place(page, group, page.left - doc.left, top - page.cursor, height)
+
+    if page.debug and height > 0,
+      do: Debug.box(placed, :region, page.left, page.cursor, width(page), height),
+      else: placed
   end
 
   # PDF operations use a translation matrix. Annotations and destinations
@@ -316,8 +329,10 @@ defmodule Scribex.Layout do
     unless is_number(reserve) and reserve >= 0,
       do: raise(ArgumentError, "keep_with_next must be nonnegative points")
 
-    if box > width(doc) or style.leading + reserve > max_capacity(doc) + 1.0e-8,
-      do: raise(ArgumentError, "paragraph does not fit the page")
+    if box > width(doc),
+      do: Debug.exceeds!(doc, "paragraph does not fit the page", :width, box, width(doc))
+
+    check_height!(doc, style.leading + reserve, "paragraph does not fit the page")
 
     for key <- [:orphans, :widows] do
       count = Keyword.get(opts, key, 1)
@@ -360,8 +375,10 @@ defmodule Scribex.Layout do
         lines = Enum.to_list(lines)
         height = length(lines) * style.leading + reserve
 
-        if :page_break in lines or height > max_capacity(doc) + 1.0e-8,
-          do: raise(ArgumentError, "keep_together paragraph must fit on one page")
+        message = "keep_together paragraph must fit on one page"
+        if :page_break in lines, do: raise(ArgumentError, message)
+
+        check_height!(doc, height, message)
 
         draw_lines(ensure_room(doc, height), lines, style, box)
 
@@ -391,8 +408,7 @@ defmodule Scribex.Layout do
   end
 
   defp paginate(doc, lines, count, style, box, rules) do
-    if style.leading + rules.reserve > max_capacity(doc) + 1.0e-8,
-      do: raise(ArgumentError, "paragraph does not fit the page")
+    check_height!(doc, style.leading + rules.reserve, "paragraph does not fit the page")
 
     available = remaining(doc) + 1.0e-8
     fits = floor(available / style.leading)
@@ -472,13 +488,30 @@ defmodule Scribex.Layout do
     do: x + (box - advance(glyphs, size)) / 2
 
   # Separate line references keep wrapped text readable in the structure tree.
-  def draw_text_line(%{tagged: true} = doc, line, %{structure: path} = style, x, baseline, box) do
-    Tagging.mark(doc, path, &draw_text_line(&1, line, style, x, baseline, box))
-  end
-
-  def draw_text_line(doc, line, style, x, baseline, box) do
+  def draw_text_line(doc, line, style, x, baseline, box, opts \\ nil) do
     x = aligned_x(x, box, line, style)
 
+    doc =
+      case style do
+        %{structure: path} when not is_nil(opts) ->
+          draw = &draw_runs(&1, line, style, x, baseline)
+          Tagging.mark(doc, path, &Graphics.opacity(&1, opts, draw))
+
+        %{structure: path} when doc.tagged ->
+          Tagging.mark(doc, path, &draw_runs(&1, line, style, x, baseline))
+
+        _ ->
+          draw_runs(doc, line, style, x, baseline)
+      end
+
+    if doc.debug and line != [] do
+      Debug.text(doc, x, baseline - style.size, advance(line, style.size), style.leading, box)
+    else
+      doc
+    end
+  end
+
+  defp draw_runs(doc, line, style, x, baseline) do
     {doc, _} =
       line
       |> TextLayout.expand()
@@ -505,7 +538,7 @@ defmodule Scribex.Layout do
     page = if remaining(doc) + 1.0e-8 < height, do: Columns.advance(doc, height), else: doc
 
     if remaining(page) + 1.0e-8 < height,
-      do: raise(ArgumentError, "content exceeds the page body")
+      do: Debug.exceeds!(page, "content exceeds the page body", :height, height, remaining(page))
 
     page
   end
@@ -513,11 +546,16 @@ defmodule Scribex.Layout do
   def flow_block(doc, height, draw) do
     positive!(height, :height)
 
-    if height > max_capacity(doc),
-      do: raise(ArgumentError, "block is taller than the content area")
+    check_height!(doc, height, "block is taller than the content area", 0)
 
     page = ensure_room(doc, height)
     drawn = draw_positioned(page, page.cursor, draw, "flow block", :page)
+
+    drawn =
+      if page.debug,
+        do: Debug.box(drawn, :region, page.left, page.cursor, width(page), height),
+        else: drawn
+
     %{drawn | cursor: page.cursor + height}
   end
 

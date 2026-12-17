@@ -124,7 +124,7 @@ defmodule Scribex.PNG do
   defp color_row(row, 3, depth, _, _, palette) do
     count = div(byte_size(palette), 3)
 
-    for <<index::size(depth) <- row>>, into: <<>> do
+    for <<index::size(^depth) <- row>>, into: <<>> do
       if index >= count, do: raise(ArgumentError, "invalid PNG palette index")
       <<index>>
     end
@@ -134,24 +134,24 @@ defmodule Scribex.PNG do
 
   defp color_row(row, _, depth, color_bits, alpha_bits, _) do
     colors =
-      for <<color::size(color_bits), _::size(alpha_bits) <- row>>,
+      for <<color::size(^color_bits), _::size(^alpha_bits) <- row>>,
         into: <<>>,
         do: <<color::size(color_bits)>>
 
     if depth == 8,
       do: colors,
-      else: for(<<v::size(depth) <- colors>>, into: <<>>, do: <<scale(v, depth)>>)
+      else: for(<<v::size(^depth) <- colors>>, into: <<>>, do: <<scale(v, depth)>>)
   end
 
   defp alpha_row(row, :channel, depth, color_bits),
-    do: for(<<_::size(color_bits), a::size(depth) <- row>>, into: <<>>, do: <<scale(a, depth)>>)
+    do: for(<<_::size(^color_bits), a::size(^depth) <- row>>, into: <<>>, do: <<scale(a, depth)>>)
 
   defp alpha_row(row, {:palette, alpha}, depth, _),
-    do: for(<<i::size(depth) <- row>>, into: <<>>, do: <<:binary.at(alpha, i)>>)
+    do: for(<<i::size(^depth) <- row>>, into: <<>>, do: <<:binary.at(alpha, i)>>)
 
   defp alpha_row(row, {:key, key}, _, color_bits),
     do:
-      for(<<v::size(color_bits) <- row>>, into: <<>>, do: if(v == key, do: <<0>>, else: <<255>>))
+      for(<<v::size(^color_bits) <- row>>, into: <<>>, do: if(v == key, do: <<0>>, else: <<255>>))
 
   # PDF 1.4 uses 8-bit image and mask samples. Round after testing any tRNS key.
   defp scale(v, 16), do: div(v + 128, 257)

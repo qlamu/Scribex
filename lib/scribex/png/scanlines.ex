@@ -40,7 +40,7 @@ defmodule Scribex.PNG.Scanlines do
       [rows] = rows
 
       Enum.map(rows, fn row ->
-        <<pixels::bitstring-size(width * bits), _::bitstring>> = row
+        <<pixels::bitstring-size(^width * ^bits), _::bitstring>> = row
         pixels
       end)
     else
@@ -53,7 +53,7 @@ defmodule Scribex.PNG.Scanlines do
           {{x0, y0, dx, dy}, lines} = elem(passes, pass_at(x, y))
           row = elem(lines, div(y - y0, dy))
           offset = div(x - x0, dx) * bits
-          <<_::size(offset), pixel::size(bits), _::bitstring>> = row
+          <<_::size(^offset), pixel::size(^bits), _::bitstring>> = row
           <<pixel::size(bits)>>
         end
       end
@@ -107,7 +107,7 @@ defmodule Scribex.PNG.Scanlines do
   defp read_rows(0, rest, _, _, acc), do: {Enum.reverse(acc), rest}
 
   defp read_rows(count, input, previous, stride, acc) do
-    <<filter, row::binary-size(byte_size(previous)), rest::binary>> = input
+    <<filter, row::binary-size(byte_size(^previous)), rest::binary>> = input
 
     row =
       case filter do
