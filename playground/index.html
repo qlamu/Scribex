@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Playground · Scribex</title>
+  <link rel="icon" href="./mark.svg">
+  <link rel="stylesheet" href="./style.css">
+  <script type="module" src="./app.js"></script>
+</head>
+<body>
+  <header>
+    <a class="brand" href="../"><img src="./mark.svg" width="28" height="31" alt=""> Scribex</a>
+    <span id="platform">Local playground</span>
+  </header>
+  <main>
+    <div class="intro">
+      <h1>Playground</h1>
+      <label>Example
+        <select id="example">
+          <option value="poster">Exhibition poster</option>
+          <option value="invoice">Studio invoice</option>
+          <option value="book">Two-page story</option>
+        </select>
+      </label>
+    </div>
+    <div class="workbench">
+      <section>
+        <div class="bar">
+          <label for="source">Elixir</label>
+          <button id="reset">Reset</button>
+          <button id="run" title="Ctrl or Command + Enter">Render PDF</button>
+        </div>
+        <textarea id="source" spellcheck="false" autocorrect="off" autocapitalize="off" disabled></textarea>
+      </section>
+      <p id="status" role="status">Loading examples…</p>
+      <section>
+        <div class="bar">
+          <h2>Preview</h2>
+          <div id="pager" hidden>
+            <button id="prev" aria-label="Previous page">‹</button>
+            <span id="count"></span>
+            <button id="next" aria-label="Next page">›</button>
+          </div>
+          <a id="download" download="scribex.pdf" hidden>Download PDF</a>
+        </div>
+        <div class="paper"><img id="preview" alt="" hidden></div>
+      </section>
+    </div>
+    <details>
+      <summary>Supported syntax and limits</summary>
+      <p>Start with <code>Scribex.new()</code> and end with <code>|&gt; Scribex.render()</code>.
+        Pipe through <code>paragraph</code>, <code>space</code>, <code>table</code>,
+        <code>add_page</code>, <code>text</code>, <code>line</code>, <code>rect</code> or
+        <code>circle</code>. Use literal values and built-in fonts.
+        Variables, interpolation, callbacks and file access are unavailable.</p>
+      <p>Use up to 8 KiB of source, 64 steps, four pages and 512 KiB of PDF.
+        Numbers range from 0 to 2000 and page sides start at 72 points.
+        Rendering and preview each have five seconds. Press Ctrl or Command + Enter to render.</p>
+    </details>
+  </main>
+</body>
+</html>

@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Added a playground with an editable poster, invoice and two-page story.
+  The website prototype runs Scribex in the browser using Popcorn and
+  WebAssembly, with PDF.js previews and PDF downloads. The local editor
+  uses the same restricted Elixir pipelines. Both run each render in a
+  fresh VM. Library dependencies are unchanged.
 - Added visual regression checks for a two-page report in both writers. CI
   saves image comparisons on failure and records throughput, peak resident
   memory and PDF size for the same 10,000-row table in each writer.

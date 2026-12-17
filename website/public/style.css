@@ -117,6 +117,13 @@ code { font-family: var(--mono) }
 .comment { color: #a4a8a1 }
 .note { color: var(--body); margin-top: 18px; font-size: 14px }
 .note a { white-space: nowrap; color: #a63418; text-decoration: underline; text-underline-offset: 3px }
+.try { display: grid; grid-template-columns: 1.6fr repeat(3, 1fr); align-items: center; gap: 20px; padding-block: 64px; border-bottom: 1px solid var(--line) }
+.try p { max-width: 310px; color: var(--body); font-size: 18px }
+.try a { display: grid; grid-template-rows: 200px auto; align-items: center; background: #f2efe7; border-radius: 12px; overflow: hidden }
+.try a:hover { background: #ebe6da }
+.try img { justify-self: center; max-width: 82%; max-height: 164px; box-shadow: 0 4px 12px #3d34231a }
+.try a span { display: flex; align-items: center; gap: 6px; justify-content: center; font-weight: 550; font-size: 15px; padding-bottom: 16px }
+.try svg { color: var(--accent) }
 .start { align-items: center }
 .start p { margin: 0 0 18px; font-size: 18px }
 .start p code { font-size: .88em }
@@ -127,6 +134,10 @@ footer .brand { font-size: 23px }
 footer p { font-size: 13px; color: var(--body); margin-right: auto }
 footer a { white-space: nowrap }
 @media (max-width: 1050px) {
+  .try { grid-template-columns: repeat(3, 1fr) }
+  .try div:first-child { grid-column: 1 / -1 }
+  .try p { max-width: none }
+  .top nav { gap: 24px }
   .wrap { width: 90% }
   .intro p { max-width: 390px }
   .features { grid-template-columns: 1fr 1fr; row-gap: 36px }
@@ -163,6 +174,10 @@ footer a { white-space: nowrap }
   footer p { order: 4; width: 100% }
 }
 @media (max-width: 570px) {
+  .try { grid-template-columns: 1fr; gap: 12px; padding-block: 40px }
+  .try a { grid-template-rows: 100px; grid-template-columns: 115px 1fr }
+  .try img { max-height: 80px }
+  .try a span { padding: 0; justify-content: start }
   .features { grid-template-columns: 1fr; row-gap: 26px; padding: 38px 0 }
   .features article { position: relative; border: 0; padding: 0 0 0 48px !important }
   .features svg { position: absolute; left: 0; top: 1px; width: 29px; height: 29px }

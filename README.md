@@ -50,6 +50,26 @@ The original `PDF.render(text)` and `PDF.write!(path, text)` APIs produce A4 tex
 
 Keep the document returned by each call. Invalid options, unsupported characters and impossible layouts raise `ArgumentError`. Forward links, font embedding and repeating region callbacks are finalized when writing or rendering, so handle failures around the entire pipeline. File operations can raise `File.Error`. For a destination that must survive a failed build, use `write_stream!/3`.
 
+## Playground
+
+Choose **Playground** on the Scribex website to edit a poster, invoice or two-page story. The WebAssembly prototype runs Scribex in your browser with [Popcorn](https://popcorn.swmansion.com/). [PDF.js](https://mozilla.github.io/pdf.js/) previews the generated PDF. Your edits stay on your device.
+
+For the local version, install Python 3 and Poppler (`pdftoppm`) alongside Elixir and run this command from a [repository checkout](https://github.com/qlamu/Scribex).
+
+```sh
+python3 playground/server.py
+```
+
+Open [the local editor](http://127.0.0.1:8735/). In either version, press **Render PDF** or Ctrl/Command + Enter to preview the pages and download the result. Try changing the title and color in this example.
+
+```elixir
+Scribex.new(size: {360, 240}, margin: 24)
+|> Scribex.paragraph("Summer exhibition", style: :heading, color: "#BF3D18")
+|> Scribex.render()
+```
+
+Both editors accept one pipeline with literal arguments and a subset of Scribex calls. Each render starts a fresh Elixir VM. Keep the Python server on loopback for personal use. See the [playground guide](https://github.com/qlamu/Scribex/tree/main/playground) for supported syntax, resource limits and isolation details.
+
 ## Templates and cookbook
 
 Choose an invoice, résumé, magazine, certificate, conference ticket or financial report in the [gallery](https://qlamu.github.io/Scribex/#examples). Each template pairs a PDF with the runnable script that generated it. The [cookbook](COOKBOOK.md) explains how to adapt the layout and sample data.

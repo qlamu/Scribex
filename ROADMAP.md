@@ -58,8 +58,11 @@ tickets and financial reports.
   compares both writers with reviewed report pages alongside structural PDF
   checks. The [benchmark](bench/compare.py) records throughput, peak resident
   memory and output size for each writer in CI.
-- Explore an interactive playground with isolated execution and resource
-  limits for user-provided examples.
+- Implemented in this checkout. The [local playground](playground/README.md)
+  and [website prototype](website/README.md#webassembly-playground) share
+  three editable examples and a restricted set of Scribex calls. The website
+  runs a fresh Popcorn WebAssembly VM in the browser for each render, with
+  limits on input, memory, time and output.
 
 ## Longer-term research
 
