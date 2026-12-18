@@ -66,20 +66,20 @@ checkout. The [kit inventory](examples/advanced_tables.exs) combines
 conditional cell styles, repeating group headers and nested tables in a
 one-pass report. Nested tables buffer up to 1,000 rows per cell.
 
-The 1.11.0 [advanced typography prototype](README.md#opentype-shaping-prototype)
-is implemented in this checkout and unreleased. The [type specimen](examples/shaping.exs)
+1.12.0 includes the [advanced typography prototype](README.md#opentype-shaping-prototype)
+planned for 1.11.0. The [type specimen](examples/shaping.exs)
 uses OpenType features for Arabic joining and marks and Devanagari vowel
 reordering and conjuncts. Tests check placement and wrap boundaries against
 HarfBuzz fixtures and extract Unicode from both writers. Broader lookup
 coverage, other Indic scripts and complex clusters remain future work.
 
+1.12.0 also adds [archival documents](README.md#archival-pdfs).
+Both writers target PDF/A-2b with PDF 1.7,
+embedded TrueType fonts, an sRGB output intent and XMP metadata. The
+[collection record](examples/archive.exs) and multi-page reader samples
+passed veraPDF 1.30.4. Archival mode excludes forms, notes and attachments.
+
 ## Proposed milestones
-
-### 1.12.0 · Archival documents
-
-Choose an initial PDF/A profile. Identify its PDF version, font embedding,
-color and XMP metadata requirements. Verify sample documents with an
-independent conformance validator before claiming support.
 
 ### 1.13.0 · Accessibility
 

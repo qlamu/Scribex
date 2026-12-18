@@ -189,6 +189,13 @@ defmodule Scribex.Layout do
     {tag, state} = Map.get_lazy(doc.used, key, fn -> {"F#{map_size(doc.used) + 1}", %{}} end)
     {bytes, state} = Font.encode(glyphs, style.font, state)
 
+    if doc.pdfa && byte_size(bytes) > 32_767,
+      do:
+        raise(
+          ArgumentError,
+          "PDF/A text run exceeds 32767 bytes. Wrap the line or split the text"
+        )
+
     baseline = baseline + style.size * style.shift
     size = style.size * style.scale
 

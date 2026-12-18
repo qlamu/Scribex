@@ -49,6 +49,9 @@ defmodule Scribex.Interactive do
   end
 
   # Page annotations share the placement and pagination path used by links.
+  defp annotate(%{pdfa: :a2b}, _, _, _, _, _),
+    do: raise(ArgumentError, "Scribex PDF/A output does not support form fields or notes")
+
   defp annotate(doc, x, y, width, height, item) do
     unless is_number(x) and is_number(y) and abs(x) <= 1_000_000 and abs(y) <= 1_000_000,
       do: raise(ArgumentError, "annotation coordinates must be within ±1000000 points")
@@ -57,6 +60,9 @@ defmodule Scribex.Interactive do
     rect = [x, top - height, x + width, top]
     %{doc | links: [{item, rect} | doc.links]}
   end
+
+  def attach_file(%{pdfa: :a2b}, _, _, _),
+    do: raise(ArgumentError, "Scribex PDF/A output does not support attachments")
 
   def attach_file(doc, name, data, opts) do
     opts = options!(opts, [:mime_type])

@@ -41,6 +41,10 @@ defmodule Scribex.Page do
   end
 
   def start(doc, layout) do
+    if doc.pdfa &&
+         (layout.width < 3 or layout.height < 3 or layout.width > 14_400 or layout.height > 14_400),
+       do: raise(ArgumentError, "PDF/A page dimensions must be between 3 and 14400 points")
+
     page = Map.merge(doc, layout)
     left = if doc.columns, do: doc.left, else: layout.left
     %{page | layouts: [layout | doc.layouts], left: left, cursor: Layout.body_top(page)}

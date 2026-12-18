@@ -1,7 +1,11 @@
 # Changelog
 
-## Unreleased
+## 1.12.0
 
+- Added `pdfa: :a2b` to `Scribex.new/1` and `Scribex.write_stream!/3` for
+  archival PDF 1.7 output with embedded TrueType fonts, sRGB and XMP.
+  Both writers reject built-in fonts, forms, notes and attachments in this
+  mode. Added a collection record example and optional veraPDF checks.
 - Added `shaping: :opentype` to `Scribex.register_font/4` for a prototype of
   Arabic joining and mark placement, plus Devanagari vowel reordering,
   half forms and conjuncts. Use `direction: :auto`, `:ltr` or `:rtl` on text.

@@ -8,17 +8,15 @@ Generate PDFs directly in Elixir. The default format is PDF 1.4. Scribex uses El
 
 ## Installation
 
-Add [Scribex from Hex](https://hex.pm/packages/scribex) to `deps/0` in your application's `mix.exs` and run `mix deps.get`.
+To use Scribex 1.12.0, add the Git tag to `deps/0` in your application’s `mix.exs` and run `mix deps.get`.
 
 ```elixir
-{:scribex, "~> 1.10"}
+{:scribex, github: "qlamu/Scribex", tag: "v1.12.0"}
 ```
 
-This constraint accepts 1.x releases starting at 1.10.0. Themes require 1.1.0 or later. Containers, rows and grids require 1.2.0 or later. Image fitting and SVG require 1.3.0 or later. Vector charts require 1.4.0 or later. Interactive documents require 1.5.0 or later. Bidirectional layout and Arabic shaping require 1.6.0 or later. Tagged PDFs require 1.7.0 or later. Layout debugging requires 1.9.0 or later. Advanced tables require 1.10.0 or later. To pin this exact version, use the following dependency.
+For a published package, check the available versions on [Hex](https://hex.pm/packages/scribex).
 
-```elixir
-{:scribex, "== 1.10.0"}
-```
+Themes require 1.1.0 or later. Containers, rows and grids require 1.2.0 or later. Image fitting and SVG require 1.3.0 or later. Vector charts require 1.4.0 or later. Interactive documents require 1.5.0 or later. Bidirectional layout and Arabic shaping require 1.6.0 or later. Tagged PDFs require 1.7.0 or later. Layout debugging requires 1.9.0 or later. Advanced tables require 1.10.0 or later. The OpenType shaping prototype and archival PDFs require 1.12.0 or later.
 
 ### Upgrading to 1.0
 
@@ -682,9 +680,41 @@ PDF.new(page_numbers: [
 
 Formatting only changes the printed label. Links and contents entries still refer to physical pages.
 
+## Archival PDFs
+
+Pass `pdfa: :a2b` to `new/1` or `write_stream!/3` to target [PDF/A-2b](https://www.loc.gov/preservation/digital/formats/fdd/fdd000322.shtml) (ISO 19005-2, PDF 1.7). Level B aims to preserve visual appearance. Tagging is optional and independent. The default `pdfa: false` keeps ordinary output unchanged.
+
+```elixir
+alias Scribex, as: PDF
+
+font = File.read!("examples/DejaVuSans-subset.ttf")
+opts = [pdfa: :a2b, title: "Print register", author: "Museum", page_numbers: [font: :body]]
+
+PDF.write_stream!("register.pdf", opts, fn doc ->
+  doc
+  |> PDF.register_font(:body, font)
+  |> PDF.paragraph("Print register", font: :body, size: 20)
+  |> PDF.table([{"Item", 200}, {"Year", 80}], [["Lac d'Annecy", 1932]], font: :body)
+end)
+```
+
+- **Fonts** must be embedded. Use registered static TrueType faces for every printed character, including labels, fallback text, headers and generated contents. Subsetting is supported. A built-in font used anywhere raises `ArgumentError` at finalization.
+- **Color** uses a shared sRGB output intent. Prepare RGB artwork in sRGB before embedding it. Scribex supports grayscale and transparency and performs no color conversion. The bundled `assets/sRGB-v2-magic.icc` comes from Clinton Ingram’s [Compact ICC Profiles](https://github.com/saucecontrol/Compact-ICC-Profiles) (CC0 1.0).
+- **Metadata** includes the profile identification in UTF-8 XMP. The title and author appear in both XMP and the PDF information dictionary. Supply XML-compatible text. A deterministic trailer ID covers the serialized objects, including pages already flushed to disk.
+- **Limits** include page dimensions from 3 to 14,400 points, 28 levels of graphics state nesting and 32,767 bytes per encoded string or text run. Links and bookmarks work in both writers. Scribex rejects form fields, notes and attachments in archival mode.
+
+Validate the finished file with [veraPDF](https://software.verapdf.org/), especially when changing fonts, images or post-processing. Scribex does not run a validator at generation time. Try the bundled collection record from the repository root.
+
+```sh
+mix run examples/archive.exs archive.pdf
+verapdf --format text --flavour 2b archive.pdf
+```
+
+With `verapdf` on your path, `mix test --include reader test/pdfa_test.exs` also validates four multi-page samples from both writers. Without it the reader checks still inspect metadata, resources and text and compare rendered pages.
+
 ## Tagged PDFs
 
-Both writers support opt-in tagging starting with Scribex 1.7.0. Set `tagged: true` to include a structure tree that assistive technology can follow. Tagged files use PDF 1.5 for explicit column header scope. Set `:lang` to help readers pronounce the text. Scribex accepts 2–8 ASCII letters followed by optional hyphen-separated groups of 1–8 letters or digits, up to 63 bytes overall. It does not check the language registry.
+Both writers support opt-in tagging starting with Scribex 1.7.0. Set `tagged: true` to include a structure tree that assistive technology can follow. Tagged files use PDF 1.5 for explicit column header scope, or PDF 1.7 with `pdfa: :a2b`. Set `:lang` to help readers pronounce the text. Scribex accepts 2–8 ASCII letters followed by optional hyphen-separated groups of 1–8 letters or digits, up to 63 bytes overall. It does not check the language registry.
 
 ```elixir
 alias Scribex, as: PDF

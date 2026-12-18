@@ -61,6 +61,7 @@ defmodule Scribex do
     Layout,
     Navigation,
     Page,
+    PDFA,
     Tagging,
     Theme,
     TrueType,
@@ -97,6 +98,7 @@ defmodule Scribex do
             used: %{},
             debug: false,
             tagged: false,
+            pdfa: false,
             lang: nil,
             compress: true,
             theme: Theme.new([]),
@@ -195,6 +197,17 @@ defmodule Scribex do
       iex> Scribex.render(doc) =~ "/StructTreeRoot"
       true
 
+  Set `pdfa: :a2b` to target PDF/A-2b (PDF 1.7), with or without tagging.
+  The default is `false`. Use registered TrueType fonts for all text, including
+  page numbers. Built-in fonts raise at finalization. Forms, notes and file
+  attachments are unsupported. See [archival PDFs](readme.html#archival-pdfs).
+
+      iex> bytes = File.read!("examples/DejaVuSans-subset.ttf")
+      iex> doc = Scribex.new(pdfa: :a2b) |> Scribex.register_font(:body, bytes)
+      iex> pdf = doc |> Scribex.paragraph("Record", font: :body) |> Scribex.render()
+      iex> String.starts_with?(pdf, "%PDF-1.7")
+      true
+
   Pass a `:theme` keyword list with `:colors` (hex strings or RGB tuples),
   `:spacing` (nonnegative points) and `:styles` (text options). Each section
   is a keyword list with unique atom names. Refer to a color or gap by name
@@ -259,6 +272,7 @@ defmodule Scribex do
         author: "",
         debug: false,
         tagged: false,
+        pdfa: false,
         lang: nil,
         compress: true,
         header: nil,
@@ -278,6 +292,7 @@ defmodule Scribex do
         do: raise(ArgumentError, "#{key} must be UTF-8")
     end
 
+    PDFA.validate!(opts[:pdfa], opts)
     Tagging.validate!(opts[:tagged], opts[:lang])
     theme = Theme.new(opts[:theme])
 
@@ -285,6 +300,7 @@ defmodule Scribex do
       theme: theme,
       debug: opts[:debug],
       tagged: opts[:tagged],
+      pdfa: opts[:pdfa],
       lang: opts[:lang],
       table_of_contents: Navigation.contents_options(opts[:table_of_contents], theme),
       title: opts[:title],

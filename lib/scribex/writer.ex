@@ -1,10 +1,11 @@
 defmodule Scribex.Writer do
   @moduledoc false
-  alias Scribex.{Debug, Font, Layout, Navigation, Page, Tagging}
+  alias Scribex.{Debug, Font, Layout, Navigation, Page, PDFA, Tagging}
 
   @empty_form %{font: nil, names: MapSet.new(), ids: []}
   @header <<"%PDF-1.4\n%", 226, 227, 207, 211, "\n">>
 
+  defp header(%{pdfa: :a2b}), do: <<"%PDF-1.7\n%", 226, 227, 207, 211, "\n">>
   # Column header Scope was introduced in PDF 1.5.
   defp header(%{tagged: true}), do: <<"%PDF-1.5\n%", 226, 227, 207, 211, "\n">>
   defp header(_), do: @header
@@ -13,7 +14,7 @@ defmodule Scribex.Writer do
     {doc, contents, navigation} = Navigation.prepare(doc)
     {pages, used} = pages(doc, contents, navigation.layouts)
 
-    {resources, objects} = resources(doc, used, navigation.layouts, {4, []})
+    {resources, objects} = resources(doc, used, navigation.layouts, {first_object(doc), []})
 
     {kids, {objects, form}} =
       pages
@@ -21,16 +22,19 @@ defmodule Scribex.Writer do
                                                     {objects, form} ->
         {stream_id, objects} = add(objects, stream(commands, doc.compress))
 
-        {annots, objects, form} = annotations(links, objects, form, doc.compress)
+        {annots, objects, form} = annotations(links, objects, form, doc)
 
         {page_id, objects} =
-          add(objects, page_object(ref(stream_id), annots, layout, doc.tagged, index))
+          add(objects, page_object(ref(stream_id), annots, layout, doc, index))
 
         {{page_id, tags}, {objects, form}}
       end)
 
     {roots, {_next, reversed}} = roots(doc, kids, resources, navigation, form, objects)
-    [header(doc), serialize_tail(roots, Enum.reverse(reversed), [], byte_size(header(doc)))]
+
+    header = header(doc)
+    digest = PDFA.digest(doc.pdfa)
+    [header, serialize_tail(roots, Enum.reverse(reversed), [], byte_size(header), digest)]
   end
 
   # Resolve names after the body and page numbers have registered their fonts.
@@ -71,6 +75,13 @@ defmodule Scribex.Writer do
       doc.used
       |> Enum.sort_by(fn {_, {tag, _}} -> tag end)
       |> Enum.map_reduce(objects, fn {key, {tag, used}}, objects ->
+        if doc.pdfa && Font.standard?(key),
+          do:
+            raise(
+              ArgumentError,
+              "PDF/A requires embedded fonts. Replace #{inspect(key)} with a registered TrueType font"
+            )
+
         {id, objects} = font(Font.lookup!(doc, key), used, doc.compress, objects)
         {["/", tag, " ", ref(id), " "], objects}
       end)
@@ -93,7 +104,7 @@ defmodule Scribex.Writer do
 
     {states, objects} = graphics_resources(doc.opacities, "ExtGState", objects, &opacity/1)
     {shadings, objects} = graphics_resources(doc.shadings, "Shading", objects, &shading/1)
-    shared = [" /Resources << /Font << ", fonts, " >>", states, shadings, " /XObject << ", images]
+    shared = ["<< /Font << ", fonts, " >>", states, shadings, " /XObject << ", images]
 
     # A component can reference earlier components. Give each form only the
     # component names it actually uses, keeping the resource graph acyclic.
@@ -106,6 +117,7 @@ defmodule Scribex.Writer do
 
     objects =
       Enum.reduce(components, objects, fn form, objects ->
+        PDFA.check_commands!(doc.pdfa, form.commands)
         dependencies = Enum.map(form.dependencies, &Map.fetch!(refs, &1))
         box = [0, 0, form.width, form.height]
 
@@ -122,7 +134,10 @@ defmodule Scribex.Writer do
 
     {forms, objects} =
       Enum.map_reduce(regions, objects, fn {name, box, commands}, objects ->
+        PDFA.check_commands!(doc.pdfa, commands)
+
         {id, objects} = add(objects, form_stream(commands, box, [shared, " >> >>"], doc.compress))
+
         {["/", name, " ", ref(id), " "], objects}
       end)
 
@@ -134,7 +149,7 @@ defmodule Scribex.Writer do
       " /Type /XObject /Subtype /Form /BBox [",
       Enum.map_join(box, " ", &Layout.number/1),
       "]",
-      resources
+      if(resources == [], do: [], else: [" /Resources ", resources])
     ]
 
     stream(commands, compress, dict)
@@ -206,7 +221,7 @@ defmodule Scribex.Writer do
     stream(data, false, dict)
   end
 
-  defp page_object(contents, annots, layout, tagged, index) do
+  defp page_object(contents, annots, layout, doc, index) do
     [
       "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ",
       Layout.number(layout.width),
@@ -215,7 +230,8 @@ defmodule Scribex.Writer do
       "] /Contents ",
       contents,
       annots,
-      if(tagged, do: [" /StructParents ", int(index - 1), " /Tabs /S"], else: []),
+      if(doc.pdfa, do: " /Resources 4 0 R", else: []),
+      if(doc.tagged, do: [" /StructParents ", int(index - 1), " /Tabs /S"], else: []),
       " >>"
     ]
   end
@@ -224,10 +240,10 @@ defmodule Scribex.Writer do
   # Only their names and IDs survive a streaming page flush.
   defp annotations([], objects, form, _), do: {[], objects, form}
 
-  defp annotations(items, objects, form, compress) do
+  defp annotations(items, objects, form, doc) do
     {refs, {objects, form}} =
       Enum.map_reduce(Enum.reverse(items), {objects, form}, fn {item, rect}, {acc, form} ->
-        {id, acc, form} = annotation(item, rect, acc, form, compress)
+        {id, acc, form} = annotation(item, rect, acc, form, doc)
         {[ref(id), " "], {acc, form}}
       end)
 
@@ -258,7 +274,7 @@ defmodule Scribex.Writer do
     {id, objects, form}
   end
 
-  defp annotation(%{name: name} = field, rect, objects, form, compress) do
+  defp annotation(%{name: name} = field, rect, objects, form, %{compress: compress}) do
     if MapSet.member?(form.names, name),
       do: raise(ArgumentError, "duplicate form field #{inspect(name)}")
 
@@ -282,9 +298,11 @@ defmodule Scribex.Writer do
     {id, objects, form}
   end
 
-  defp annotation(target, rect, objects, form, _) do
+  defp annotation(target, rect, objects, form, doc) do
+    print = if doc.pdfa, do: "/F 4 ", else: []
+
     {id, objects} =
-      add_annotation(objects, "Link", rect, ["/Border [0 0 0] ", link_action(target)])
+      add_annotation(objects, "Link", rect, [print, "/Border [0 0 0] ", link_action(target)])
 
     {id, objects, form}
   end
@@ -308,8 +326,7 @@ defmodule Scribex.Writer do
       "> Tj ET Q EMC\n"
     ]
 
-    dict = [" /Resources ", field_resources(font_id)]
-    {ap, objects} = appearance(objects, w, h, commands, dict, compress)
+    {ap, objects} = appearance(objects, w, h, commands, field_resources(font_id), compress)
 
     {["/FT /Tx /DA (", da, ") /V ", value, " /DV ", value, " /AP << /N ", ref(ap), " >>"],
      objects}
@@ -381,13 +398,18 @@ defmodule Scribex.Writer do
     {structure, objects} = structure(doc, tagged_pages, navigation.front, objects)
     language = if doc.lang, do: [" /Lang (", doc.lang, ")"], else: []
 
+    # PDF/A requires explicit page resources. Reserve object 4 so all pages
+    # can reference one dictionary before streaming has discovered every font.
+    {inherited, extra} =
+      if doc.pdfa, do: {[], [resources]}, else: {[" /Resources ", resources], []}
+
     tree = [
       "<< /Type /Pages /Count ",
       int(length(kids)),
       " /Kids [",
       Enum.map(kids, &[ref(&1), " "]),
       "]",
-      resources,
+      inherited,
       " >>"
     ]
 
@@ -400,6 +422,8 @@ defmodule Scribex.Writer do
     {names, objects} = names(navigation.names, pages, doc.attachments, doc.compress, objects)
     {outlines, objects} = outlines(navigation.bookmarks, pages, objects)
 
+    {archive, objects} = archive(doc, objects)
+
     roots = [
       [
         "<< /Type /Catalog /Pages 2 0 R",
@@ -408,13 +432,32 @@ defmodule Scribex.Writer do
         acroform(form),
         language,
         structure,
+        archive,
         " >>"
       ],
       tree,
       ["<< ", metadata, " >>"]
     ]
 
-    {roots, objects}
+    {roots ++ extra, objects}
+  end
+
+  defp archive(%{pdfa: false}, objects), do: {[], objects}
+
+  defp archive(doc, objects) do
+    {xmp, objects} = add(objects, stream(PDFA.xmp(doc), false, " /Type /Metadata /Subtype /XML"))
+    {icc, objects} = add(objects, stream(PDFA.profile(), doc.compress, " /N 3"))
+
+    catalog = [
+      " /Metadata ",
+      ref(xmp),
+      " /OutputIntents [<< /Type /OutputIntent /S /GTS_PDFA1",
+      " /OutputConditionIdentifier (sRGB IEC61966-2.1) /DestOutputProfile ",
+      ref(icc),
+      " >>]"
+    ]
+
+    {catalog, objects}
   end
 
   defp structure(%{tagged: false}, _, _, objects), do: {[], objects}
@@ -660,6 +703,7 @@ defmodule Scribex.Writer do
 
   defp page_commands(doc, layout, ops) do
     {body, tags} = Tagging.page(doc.tagged, ops)
+    PDFA.check_commands!(doc.pdfa, body)
 
     region = fn key ->
       name = Page.region_name(layout, doc.initial_layout, key)
@@ -673,8 +717,10 @@ defmodule Scribex.Writer do
   defp region_command(nil), do: []
   defp region_command(name), do: ["/", name, " Do\n"]
 
-  # Page streams and annotations use IDs from 4. The catalog, page tree,
-  # and metadata have reserved IDs 1..3 and can be emitted at the end.
+  # IDs 1..3 are the catalog, page tree and Info. PDF/A also reserves 4.
+  defp first_object(%{pdfa: :a2b}), do: 5
+  defp first_object(_), do: 4
+
   def write_stream!(path, doc, build) do
     temp = Path.join(Path.dirname(path), ".scribex-#{Base.url_encode64(:rand.bytes(16))}.tmp")
     io = File.open!(temp, [:write, :exclusive, :raw, :binary])
@@ -682,7 +728,15 @@ defmodule Scribex.Writer do
     try do
       try do
         write_bytes!(io, header(doc), temp)
-        output = %{io: io, path: temp, form: @empty_form, next: 4, offset: byte_size(header(doc))}
+
+        output = %{
+          io: io,
+          path: temp,
+          digest: PDFA.digest(doc.pdfa),
+          form: @empty_form,
+          next: first_object(doc),
+          offset: byte_size(header(doc))
+        }
 
         case build.(%{doc | output: output}) do
           %Scribex{output: %{io: ^io}} = built ->
@@ -715,14 +769,20 @@ defmodule Scribex.Writer do
     {commands, tags} = page_commands(doc, hd(doc.layouts), doc.ops)
     {content_id, objects} = add({out.next, []}, stream(commands, doc.compress))
 
-    {annots, {next, reversed}, form} = annotations(doc.links, objects, out.form, doc.compress)
+    {annots, {next, reversed}, form} = annotations(doc.links, objects, out.form, doc)
     {body, offsets, offset} = pack(Enum.reverse(reversed), out.next, out.offset)
     write_bytes!(out.io, body, out.path)
     page = {content_id, annots, offsets, tags}
 
     %{
       doc
-      | output: %{out | form: form, next: next, offset: offset},
+      | output: %{
+          out
+          | form: form,
+            next: next,
+            offset: offset,
+            digest: PDFA.update(out.digest, body)
+        },
         page_index: doc.page_index + 1,
         finished: [page | doc.finished],
         ops: [],
@@ -738,7 +798,7 @@ defmodule Scribex.Writer do
         {commands, tags} = page_commands(doc, doc.initial_layout, ops)
         {id, objects} = add(objects, stream(commands, doc.compress))
 
-        {annots, objects, _} = annotations(links, objects, @empty_form, doc.compress)
+        {annots, objects, _} = annotations(links, objects, @empty_form, doc)
         {{id, annots, [], tags}, objects}
       end)
 
@@ -764,14 +824,14 @@ defmodule Scribex.Writer do
             {["[", content, " ", ref(id), "]"], objects}
           end
 
-        {id, objects} = add(objects, page_object(contents, annots, layout, doc.tagged, index))
+        {id, objects} = add(objects, page_object(contents, annots, layout, doc, index))
         {{id, tags}, {objects, used}}
       end)
 
     {resources, objects} = resources(doc, used, navigation.layouts, objects)
     {roots, {_next, reversed}} = roots(doc, kids, resources, navigation, out.form, objects)
     offsets = Enum.flat_map(pages, &elem(&1, 2))
-    tail = serialize_tail(roots, Enum.reverse(reversed), offsets, out.offset)
+    tail = serialize_tail(roots, Enum.reverse(reversed), offsets, out.offset, out.digest)
     write_bytes!(out.io, tail, out.path)
   end
 
@@ -906,9 +966,9 @@ defmodule Scribex.Writer do
     {body, offsets, offset}
   end
 
-  defp serialize_tail(roots, objects, page_offsets, offset) do
+  defp serialize_tail(roots, objects, page_offsets, offset, digest) do
     {root_body, root_offsets, offset} = pack(roots, 1, offset)
-    {body, offsets, xref_offset} = pack(objects, length(page_offsets) + 4, offset)
+    {body, offsets, xref_offset} = pack(objects, length(page_offsets) + length(roots) + 1, offset)
     offsets = root_offsets ++ page_offsets ++ offsets
     count = length(offsets) + 1
 
@@ -921,7 +981,9 @@ defmodule Scribex.Writer do
       Enum.map(offsets, fn n -> [String.pad_leading(int(n), 10, "0"), " 00000 n \n"] end),
       "trailer\n<< /Size ",
       int(count),
-      " /Root 1 0 R /Info 3 0 R >>\nstartxref\n",
+      " /Root 1 0 R /Info 3 0 R",
+      PDFA.trailer(PDFA.update(digest, [root_body, body])),
+      " >>\nstartxref\n",
       int(xref_offset),
       "\n%%EOF\n"
     ]

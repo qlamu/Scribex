@@ -1,7 +1,7 @@
 defmodule Scribex.MixProject do
   use Mix.Project
 
-  @version "1.10.0"
+  @version "1.12.0"
   @source_url "https://github.com/qlamu/Scribex"
 
   def project do
@@ -21,7 +21,7 @@ defmodule Scribex.MixProject do
           "Changelog" => "https://hexdocs.pm/scribex/changelog.html"
         },
         files:
-          ~w(lib/**/*.ex examples/*.exs examples/DejaVuSans-subset.ttf examples/DejaVuSans-LICENSE.txt examples/PirataOne-Regular.ttf examples/PirataOne-OFL.txt examples/NotoSansArabic-subset.ttf examples/NotoSansDevanagari-subset.ttf examples/Noto-OFL.txt assets/scribex.png mix.exs .formatter.exs README.md COOKBOOK.md CHANGELOG.md LICENSE)
+          ~w(lib/**/*.ex examples/*.exs examples/DejaVuSans-subset.ttf examples/DejaVuSans-LICENSE.txt examples/PirataOne-Regular.ttf examples/PirataOne-OFL.txt examples/NotoSansArabic-subset.ttf examples/NotoSansDevanagari-subset.ttf examples/Noto-OFL.txt assets/scribex.png assets/sRGB-v2-magic.icc mix.exs .formatter.exs README.md COOKBOOK.md CHANGELOG.md LICENSE)
       ],
       deps: [{:ex_doc, "~> 0.40.5", only: :docs, runtime: false}],
       docs: [

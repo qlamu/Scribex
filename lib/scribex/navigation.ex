@@ -56,6 +56,9 @@ defmodule Scribex.Navigation do
   def name({:page, n}), do: "scribex:page:#{n}"
   def name({:dest, id}), do: id
 
+  def link(%{pdfa: :a2b}, uri, _) when is_binary(uri) and byte_size(uri) > 32_767,
+    do: raise(ArgumentError, "PDF/A URI exceeds 32767 bytes")
+
   def link(doc, target, rect) do
     targets = if is_tuple(target), do: MapSet.put(doc.targets, target), else: doc.targets
     %{doc | links: [{target, rect} | doc.links], targets: targets}
@@ -100,6 +103,11 @@ defmodule Scribex.Navigation do
     do: raise(ArgumentError, "destinations require a flow position")
 
   def place(doc, {id, title, level}) do
+    if doc.pdfa do
+      if id, do: Scribex.PDFA.check_string!(id, "destination")
+      if title, do: Scribex.PDFA.check_string!(title, "bookmark")
+    end
+
     mark = %{
       id: id,
       title: title,
