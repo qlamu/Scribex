@@ -1,5 +1,12 @@
 name: Test
-on: [push, pull_request]
+on:
+  # Version tags run this suite through the release workflow instead.
+  push:
+    branches: ['**']
+  pull_request:
+  workflow_call:
+permissions:
+  contents: read
 jobs:
   test:
     name: Elixir ${{ matrix.elixir }} / OTP ${{ matrix.otp }}

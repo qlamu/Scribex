@@ -1005,6 +1005,8 @@ The check compares the README banner and source links in the generated docs with
 
 Source links default to the matching Git tag. To build and check docs against a specific Git commit, export `SCRIBEX_SOURCE_REF` with that commit’s SHA before running the commands above. The website links to the commit it was built from.
 
+Pushing a version tag such as `v1.15.0` publishes that release to Hex. The [release workflow](.github/workflows/release.yml) first checks that the tag matches `@version` in `mix.exs`, a `## 1.15.0` changelog section and the README installation snippet, and that the tagged commit is on `main`. It then runs the full test workflow and publishes the package and documentation with the `HEX_API_KEY` secret from the `hex` GitHub environment. A failed check publishes nothing. Hex refuses to overwrite a version that is already published.
+
 ## License
 
 Scribex is available under the [MIT license](LICENSE). Built-in kerning data is derived from `@pdf-lib/standard-fonts`. Its copyright and license notice are preserved in `lib/scribex/kerning.ex`.

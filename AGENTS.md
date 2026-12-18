@@ -92,6 +92,10 @@ elixir test/check_package.exs tmp/scribex.tar
 - Follow semantic versioning. When preparing a release, check the version,
   changelog, installation snippets, source links and website together.
   Distinguish a local package build, a Git tag and publication to Hex.
+  Pushing a `vX.Y.Z` tag runs the [release workflow](.github/workflows/release.yml),
+  which publishes to Hex once the tag matches `@version`, the changelog and
+  the README snippet, the commit is on `main` and the full test suite passes.
+  Treat pushing a version tag as publishing.
 - Commit, push, tag or publish only when requested. Stage the intended files.
   After a push, verify the remote commit and applicable GitHub Actions runs.
 - Summarize the result, public API changes, checks run, skipped checks and
