@@ -410,14 +410,14 @@ defmodule Scribex.Writer do
 
   defp acroform(%{ids: []}), do: []
 
-  defp acroform(form) do
-    fields = Enum.map(Enum.reverse(form.ids), &[ref(&1), " "])
+  defp acroform(%{ids: ids, font: font}) do
+    fields = Enum.map(Enum.reverse(ids), &[ref(&1), " "])
 
     [
       " /AcroForm << /Fields [",
       fields,
       "]",
-      if(form.font, do: [" /DR ", field_resources(form.font), " /DA (/Helv 11 Tf 0 g)"], else: []),
+      if(font, do: [" /DR ", field_resources(font), " /DA (/Helv 11 Tf 0 g)"], else: []),
       " >>"
     ]
   end
