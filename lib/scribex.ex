@@ -20,6 +20,9 @@ defmodule Scribex do
   or `write!/2` to save a buffered document. For a large report,
   `write_stream!/3` writes completed pages as the builder runs.
 
+  Both writers produce unencrypted, unsigned files. See
+  [document security](readme.html#document-security) before distributing sensitive reports.
+
       iex> doc = Scribex.new() |> Scribex.paragraph("Hello")
       iex> pdf = Scribex.render(doc)
       iex> String.starts_with?(pdf, "%PDF-1.4")
@@ -275,8 +278,11 @@ defmodule Scribex do
   """
   @spec new(keyword()) :: t()
   def new(opts \\ []) do
+    unless Keyword.keyword?(opts),
+      do: raise(ArgumentError, "document options must be a keyword list")
+
     opts =
-      Keyword.validate!(opts,
+      document_options!(opts,
         theme: [],
         size: :a4,
         orientation: :as_given,
@@ -333,6 +339,18 @@ defmodule Scribex do
       compress: opts[:compress]
     }
     |> Page.init(opts)
+  end
+
+  # Keyword.validate! includes the entire input in errors, potentially logging
+  # credentials passed to unsupported options alongside document metadata.
+  defp document_options!(opts, defaults) do
+    case Keyword.validate(opts, defaults) do
+      {:ok, validated} ->
+        validated
+
+      {:error, keys} ->
+        raise ArgumentError, "unknown or duplicate document options: #{inspect(keys)}"
+    end
   end
 
   @doc group: "Documents and pages"

@@ -86,14 +86,14 @@ and multi-page samples passed veraPDF 1.30.4. The optional PDF.js test checks
 reading order with a virtual screen reader and exercises keyboard navigation.
 Testing with native screen readers and their users remains open.
 
-## Proposed milestones
-
-### 1.14.0 · Document security
-
-Investigate encryption, permissions and digital signatures separately.
-Document the PDF versions, viewer compatibility, key handling and external
-verification each needs. Evaluate how signing interacts with streaming and
-how encryption affects archival conformance before committing to an API.
+The 1.14.0 [document security investigation](README.md#document-security)
+tests AES-256 encryption, viewer permissions and incremental signing on
+[both writers' output](test/security_test.exs). Even permissions alone
+introduce an encryption dictionary that fails PDF/A-2b. Signing can reuse
+the finished file without replaying streamed rows. Keep these steps external
+for now. A native design would need to encrypt strings and compressed streams
+before the first flush, keep secrets out of document values and handle
+signature reservation and verification before replacing the destination.
 
 ## Work across releases
 
