@@ -19,13 +19,11 @@ Generate PDFs directly in Elixir. The default format is PDF 1.4. Scribex uses El
 
 ## Installation
 
-To use Scribex 1.14.0, add the Git tag to `deps/0` in your application’s `mix.exs` and run `mix deps.get`.
+Add [Scribex from Hex](https://hex.pm/packages/scribex) to `deps/0` in your application’s `mix.exs` and run `mix deps.get`.
 
 ```elixir
-{:scribex, github: "qlamu/Scribex", tag: "v1.14.0"}
+{:scribex, "~> 1.14.0"}
 ```
-
-For a published package, check the available versions on [Hex](https://hex.pm/packages/scribex).
 
 Themes require 1.1.0 or later. Containers, rows and grids require 1.2.0 or later. Image fitting and SVG require 1.3.0 or later. Vector charts require 1.4.0 or later. Interactive documents require 1.5.0 or later. Bidirectional layout and Arabic shaping require 1.6.0 or later. Tagged PDFs require 1.7.0 or later. Layout debugging requires 1.9.0 or later. Advanced tables require 1.10.0 or later. The OpenType shaping prototype and archival PDFs require 1.12.0 or later. Tagged annotations, accessible forms and PDF/UA-1 output require 1.14.0 or later.
 
@@ -1005,7 +1003,7 @@ The check compares the README banner and source links in the generated docs with
 
 Source links default to the matching Git tag. To build and check docs against a specific Git commit, export `SCRIBEX_SOURCE_REF` with that commit’s SHA before running the commands above. The website links to the commit it was built from.
 
-Pushing a version tag such as `v1.15.0` publishes that release to Hex. The [release workflow](.github/workflows/release.yml) first checks that the tag matches `@version` in `mix.exs`, a `## 1.15.0` changelog section and the README installation snippet, and that the tagged commit is on `main`. It then runs the full test workflow and publishes the package and documentation with the `HEX_API_KEY` secret from the `hex` GitHub environment. A failed check publishes nothing. Hex refuses to overwrite a version that is already published.
+Pushing a version tag such as `v1.15.0` publishes that release to Hex. The [release workflow](.github/workflows/release.yml) checks that the tagged commit is on `main` and that the version matches `mix.exs`, the changelog and the Hex installation snippets in the README and website. It then runs the full test workflow and publishes the package and documentation with the `HEX_API_KEY` secret from the `hex` GitHub environment. A failed check publishes nothing. Hex refuses to overwrite a version that is already published.
 
 ## License
 

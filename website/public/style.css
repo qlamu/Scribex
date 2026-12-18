@@ -116,7 +116,7 @@ code { font-family: var(--mono) }
 .atom { color: #c9bef4 }
 .comment { color: #a4a8a1 }
 .note { color: var(--body); margin-top: 18px; font-size: 14px }
-.note a { white-space: nowrap; color: #a63418; text-decoration: underline; text-underline-offset: 3px }
+.note a, .start p a { white-space: nowrap; color: #a63418; text-decoration: underline; text-underline-offset: 3px }
 .try { display: grid; grid-template-columns: 1.6fr repeat(3, 1fr); align-items: center; gap: 20px; padding-block: 64px; border-bottom: 1px solid var(--line) }
 .try p { max-width: 310px; color: var(--body); font-size: 18px }
 .try a { display: grid; grid-template-rows: 200px auto; align-items: center; background: #f2efe7; border-radius: 12px; overflow: hidden }

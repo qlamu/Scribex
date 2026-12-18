@@ -156,16 +156,14 @@
       <div>
         <div class="eyebrow"><span></span> Quick start</div>
         <h2>Your first PDF</h2>
-        <p>Using Elixir 1.15 or later, add Scribex to the dependencies in <code>mix.exs</code> and run <code>mix deps.get</code>.</p>
+        <p>With Elixir 1.15 or later, add <a href="https://hex.pm/packages/scribex">Scribex from Hex</a> to <code>deps/0</code> in <code>mix.exs</code> and run <code>mix deps.get</code>.</p>
         <p>Paste the example into <code>iex -S mix</code> to write a PDF in your current directory.</p>
         <a class="button primary" href="docs/">Read the docs <svg><use href="#external"/></svg></a>
       </div>
       <div>
         <div class="codebox">
           <div class="bar"><span>mix.exs</span><button data-copy="dependency">Copy <svg><use href="#copy"/></svg></button></div>
-          <pre><code id="dependency">{:scribex,
- github: "qlamu/Scribex",
- tag: "v1.14.0"}</code></pre>
+          <pre><code id="dependency">{:scribex, "~> 1.14.0"}</code></pre>
         </div>
         <div class="codebox">
           <div class="bar"><span>Elixir</span><button data-copy="hello">Copy <svg><use href="#copy"/></svg></button></div>
