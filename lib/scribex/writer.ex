@@ -5,7 +5,9 @@ defmodule Scribex.Writer do
   @empty_form %{font: nil, names: MapSet.new(), ids: []}
   @header <<"%PDF-1.4\n%", 226, 227, 207, 211, "\n">>
 
-  defp header(%{pdfa: :a2b}), do: <<"%PDF-1.7\n%", 226, 227, 207, 211, "\n">>
+  defp header(doc) when doc.pdfa != false or doc.pdfua != false,
+    do: <<"%PDF-1.7\n%", 226, 227, 207, 211, "\n">>
+
   # Column header Scope was introduced in PDF 1.5.
   defp header(%{tagged: true}), do: <<"%PDF-1.5\n%", 226, 227, 207, 211, "\n">>
   defp header(_), do: @header
@@ -22,12 +24,12 @@ defmodule Scribex.Writer do
                                                     {objects, form} ->
         {stream_id, objects} = add(objects, stream(commands, doc.compress))
 
-        {annots, objects, form} = annotations(links, objects, form, doc)
+        {annots, owners, objects, form} = annotations(links, objects, form, doc)
 
         {page_id, objects} =
           add(objects, page_object(ref(stream_id), annots, layout, doc, index))
 
-        {{page_id, tags}, {objects, form}}
+        {{page_id, tags, owners}, {objects, form}}
       end)
 
     {roots, {_next, reversed}} = roots(doc, kids, resources, navigation, form, objects)
@@ -75,11 +77,11 @@ defmodule Scribex.Writer do
       doc.used
       |> Enum.sort_by(fn {_, {tag, _}} -> tag end)
       |> Enum.map_reduce(objects, fn {key, {tag, used}}, objects ->
-        if doc.pdfa && Font.standard?(key),
+        if (doc.pdfa || doc.pdfua) && Font.standard?(key),
           do:
             raise(
               ArgumentError,
-              "PDF/A requires embedded fonts. Replace #{inspect(key)} with a registered TrueType font"
+              "#{if doc.pdfa, do: "PDF/A", else: "PDF/UA"} requires embedded fonts. Replace #{inspect(key)} with a registered TrueType font"
             )
 
         {id, objects} = font(Font.lookup!(doc, key), used, doc.compress, objects)
@@ -231,26 +233,31 @@ defmodule Scribex.Writer do
       contents,
       annots,
       if(doc.pdfa, do: " /Resources 4 0 R", else: []),
-      if(doc.tagged, do: [" /StructParents ", int(index - 1), " /Tabs /S"], else: []),
+      if(doc.tagged, do: [" /StructParents ", int(page_key(index - 1)), " /Tabs /S"], else: []),
       " >>"
     ]
   end
 
-  # Widget dictionaries are also the terminal fields in the AcroForm.
-  # Only their names and IDs survive a streaming page flush.
-  defp annotations([], objects, form, _), do: {[], objects, form}
+  # Page numbers are unknown at flush time (contents can be prepended).
+  # Even keys index MCID arrays, odd keys point directly to annotation owners.
+  defp page_key(index), do: index * 2
+  defp annotation_key(id), do: id * 2 + 1
+
+  defp annotations([], objects, form, _), do: {[], [], objects, form}
 
   defp annotations(items, objects, form, doc) do
-    {refs, {objects, form}} =
-      Enum.map_reduce(Enum.reverse(items), {objects, form}, fn {item, rect}, {acc, form} ->
-        {id, acc, form} = annotation(item, rect, acc, form, doc)
-        {[ref(id), " "], {acc, form}}
+    {refs, {owners, objects, form}} =
+      Enum.map_reduce(Enum.reverse(items), {[], objects, form}, fn
+        {item, rect}, {owners, acc, form} ->
+          {id, acc, form} = annotation(item, rect, acc, form, doc)
+          owners = if doc.tagged, do: [{item.structure, id} | owners], else: owners
+          {[ref(id), " "], {owners, acc, form}}
       end)
 
-    {[" /Annots [", refs, "]"], objects, form}
+    {[" /Annots [", refs, "]"], Enum.reverse(owners), objects, form}
   end
 
-  defp add_annotation(objects, subtype, rect, attrs) do
+  defp add_annotation({id, _} = objects, subtype, rect, attrs, doc) do
     add(objects, [
       "<< /Type /Annot /Subtype /",
       subtype,
@@ -258,11 +265,12 @@ defmodule Scribex.Writer do
       Enum.map_join(rect, " ", &Layout.number/1),
       "] ",
       attrs,
+      if(doc.tagged, do: [" /StructParent ", int(annotation_key(id))], else: []),
       " >>"
     ])
   end
 
-  defp annotation(%{type: :note} = note, rect, objects, form, _) do
+  defp annotation(%{type: :note} = note, rect, objects, form, doc) do
     dict = [
       "/Name /Note /Open false /T ",
       text_string(note.title),
@@ -270,19 +278,17 @@ defmodule Scribex.Writer do
       text_string(note.contents)
     ]
 
-    {id, objects} = add_annotation(objects, "Text", rect, dict)
+    {id, objects} = add_annotation(objects, "Text", rect, dict, doc)
     {id, objects, form}
   end
 
-  defp annotation(%{name: name} = field, rect, objects, form, %{compress: compress}) do
+  defp annotation(%{name: name} = field, rect, objects, form, %{compress: compress} = doc) do
     if MapSet.member?(form.names, name),
       do: raise(ArgumentError, "duplicate form field #{inspect(name)}")
 
-    {font_id, objects} =
-      if form.font, do: {form.font, objects}, else: font(:helvetica, %{}, false, objects)
-
+    {form, objects} = form_resources(form, field, doc, objects)
     [x, y, right, top] = rect
-    {attrs, objects} = widget(field, right - x, top - y, font_id, objects, compress)
+    {attrs, objects} = widget(field, right - x, top - y, form.font, objects, compress)
 
     dict = [
       "/F 4 /T ",
@@ -293,18 +299,48 @@ defmodule Scribex.Writer do
       attrs
     ]
 
-    {id, objects} = add_annotation(objects, "Widget", rect, dict)
-    form = %{font: font_id, names: MapSet.put(form.names, name), ids: [id | form.ids]}
+    {id, objects} = add_annotation(objects, "Widget", rect, dict, doc)
+    form = %{form | names: MapSet.put(form.names, name), ids: [id | form.ids]}
     {id, objects, form}
   end
 
-  defp annotation(target, rect, objects, form, doc) do
+  defp annotation(link, rect, objects, form, doc) do
+    {target, contents} =
+      case link do
+        %{target: target, element: {_, "Link", label}} ->
+          if doc.pdfa, do: PDFA.check_string!(label, "link contents")
+          {target, [" /Contents ", text_string(label)]}
+
+        target ->
+          {target, []}
+      end
+
     print = if doc.pdfa, do: "/F 4 ", else: []
 
     {id, objects} =
-      add_annotation(objects, "Link", rect, [print, "/Border [0 0 0] ", link_action(target)])
+      add_annotation(
+        objects,
+        "Link",
+        rect,
+        [print, "/Border [0 0 0] ", link_action(target), contents],
+        doc
+      )
 
     {id, objects, form}
+  end
+
+  defp form_resources(%{font: id} = form, _, _, objects) when not is_nil(id),
+    do: {form, objects}
+
+  defp form_resources(form, %{type: :checkbox}, doc, objects)
+       when doc.pdfua == :ua1 or doc.form_font != :helvetica,
+       do: {form, objects}
+
+  defp form_resources(form, _, doc, objects) do
+    face = Font.lookup!(doc, doc.form_font)
+    encoding = if is_atom(face), do: %{}, else: face.field_encoding
+    {id, objects} = font(face, encoding, doc.compress, objects)
+    {%{form | font: id}, objects}
   end
 
   defp widget(%{type: :text} = field, w, h, font_id, objects, compress) do
@@ -380,9 +416,9 @@ defmodule Scribex.Writer do
     [
       " /AcroForm << /Fields [",
       fields,
-      "] /DR ",
-      field_resources(form.font),
-      " /DA (/Helv 11 Tf 0 g) >>"
+      "]",
+      if(form.font, do: [" /DR ", field_resources(form.font), " /DA (/Helv 11 Tf 0 g)"], else: []),
+      " >>"
     ]
   end
 
@@ -422,7 +458,7 @@ defmodule Scribex.Writer do
     {names, objects} = names(navigation.names, pages, doc.attachments, doc.compress, objects)
     {outlines, objects} = outlines(navigation.bookmarks, pages, objects)
 
-    {archive, objects} = archive(doc, objects)
+    {profile, objects} = profile(doc, objects)
 
     roots = [
       [
@@ -432,7 +468,7 @@ defmodule Scribex.Writer do
         acroform(form),
         language,
         structure,
-        archive,
+        profile,
         " >>"
       ],
       tree,
@@ -442,10 +478,18 @@ defmodule Scribex.Writer do
     {roots ++ extra, objects}
   end
 
-  defp archive(%{pdfa: false}, objects), do: {[], objects}
+  defp metadata(doc, objects),
+    do: add(objects, stream(Scribex.Metadata.xmp(doc), false, " /Type /Metadata /Subtype /XML"))
 
-  defp archive(doc, objects) do
-    {xmp, objects} = add(objects, stream(PDFA.xmp(doc), false, " /Type /Metadata /Subtype /XML"))
+  defp profile(%{pdfa: false, pdfua: false}, objects), do: {[], objects}
+
+  defp profile(%{pdfua: :ua1} = doc, objects) do
+    {xmp, objects} = metadata(doc, objects)
+    {[" /Metadata ", ref(xmp), " /ViewerPreferences << /DisplayDocTitle true >>"], objects}
+  end
+
+  defp profile(doc, objects) do
+    {xmp, objects} = metadata(doc, objects)
     {icc, objects} = add(objects, stream(PDFA.profile(), doc.compress, " /N 3"))
 
     catalog = [
@@ -471,7 +515,7 @@ defmodule Scribex.Writer do
     {nums, tree} =
       pages
       |> Enum.with_index()
-      |> Enum.map_reduce(tree, fn {{page, paths}, index}, tree ->
+      |> Enum.map_reduce(tree, fn {{page, paths, owners}, index}, tree ->
         section = if index < front, do: :front, else: :body
 
         {parents, tree} =
@@ -482,9 +526,18 @@ defmodule Scribex.Writer do
             {[ref(id), " "], tree}
           end)
 
-        {IO.iodata_to_binary([int(index), " [", parents, "] "]), tree}
+        {annotations, tree} =
+          Enum.map_reduce(owners, tree, fn {path, obj}, tree ->
+            {id, tree} = add_path(tree, path, {:objr, page, obj}, section)
+            {{annotation_key(obj), ref(id)}, tree}
+          end)
+
+        {[{page_key(index), IO.iodata_to_binary(["[", parents, "]"])} | annotations], tree}
       end)
 
+    entries = nums |> List.flatten() |> Enum.sort()
+    {last, _} = List.last(entries)
+    nums = Enum.map(entries, fn {key, value} -> [int(key), " ", value, " "] end)
     children = Enum.sort(tree.front) ++ Enum.sort(tree.body)
     refs = Enum.map(children, fn {_, id} -> [ref(id), " "] end)
 
@@ -495,7 +548,7 @@ defmodule Scribex.Writer do
         "] /ParentTree << /Nums [",
         nums,
         "] >> /ParentTreeNextKey ",
-        int(length(pages)),
+        int(last + 1),
         " >>"
       ])
 
@@ -514,6 +567,7 @@ defmodule Scribex.Writer do
 
         content =
           Enum.map(Enum.reverse(reversed), fn
+            {:objr, page, obj} -> ["<< /Type /OBJR /Pg ", ref(page), " /Obj ", ref(obj), " >> "]
             {page, mcid} -> ["<< /Type /MCR /Pg ", ref(page), " /MCID ", int(mcid), " >> "]
             child -> [ref(child), " "]
           end)
@@ -560,7 +614,8 @@ defmodule Scribex.Writer do
     end
   end
 
-  defp attributes("Figure", alt), do: [" /Alt ", text_string(alt)]
+  defp attributes(role, alt) when role in ["Figure", "Form", "Annot", "Link"],
+    do: [" /Alt ", text_string(alt)]
 
   defp attributes("TH", {:group, cols}),
     do: [" /A << /O /Table /Scope /Row /ColSpan ", int(cols), " >>"]
@@ -769,10 +824,10 @@ defmodule Scribex.Writer do
     {commands, tags} = page_commands(doc, hd(doc.layouts), doc.ops)
     {content_id, objects} = add({out.next, []}, stream(commands, doc.compress))
 
-    {annots, {next, reversed}, form} = annotations(doc.links, objects, out.form, doc)
+    {annots, owners, {next, reversed}, form} = annotations(doc.links, objects, out.form, doc)
     {body, offsets, offset} = pack(Enum.reverse(reversed), out.next, out.offset)
     write_bytes!(out.io, body, out.path)
-    page = {content_id, annots, offsets, tags}
+    page = {content_id, annots, offsets, tags, owners}
 
     %{
       doc
@@ -798,8 +853,8 @@ defmodule Scribex.Writer do
         {commands, tags} = page_commands(doc, doc.initial_layout, ops)
         {id, objects} = add(objects, stream(commands, doc.compress))
 
-        {annots, objects, _} = annotations(links, objects, @empty_form, doc)
-        {{id, annots, [], tags}, objects}
+        {annots, owners, objects, _} = annotations(links, objects, @empty_form, doc)
+        {{id, annots, [], tags, owners}, objects}
       end)
 
     pages = front ++ Enum.reverse(doc.finished)
@@ -809,7 +864,8 @@ defmodule Scribex.Writer do
       pages
       |> Enum.zip(navigation.layouts)
       |> Enum.with_index(1)
-      |> Enum.map_reduce({objects, doc.used}, fn {{{content_id, annots, _, tags}, layout}, index},
+      |> Enum.map_reduce({objects, doc.used}, fn {{{content_id, annots, _, tags, owners}, layout},
+                                                  index},
                                                  {objects, used} ->
         content = ref(content_id)
         {number, used} = Page.number(doc, layout, used, index, total)
@@ -825,7 +881,7 @@ defmodule Scribex.Writer do
           end
 
         {id, objects} = add(objects, page_object(contents, annots, layout, doc, index))
-        {{id, tags}, {objects, used}}
+        {{id, tags, owners}, {objects, used}}
       end)
 
     {resources, objects} = resources(doc, used, navigation.layouts, objects)

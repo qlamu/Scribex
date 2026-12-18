@@ -23,6 +23,18 @@ defmodule Scribex.Font do
               )
             )
 
+  # Include the supported WinAnsi repertoire for subsequent form edits.
+  @field_codes (Enum.to_list(32..126) ++ Enum.to_list(160..255) ++ Map.keys(@win_ansi))
+               |> Enum.sort()
+  def field_encoding(font) do
+    Enum.reduce(@field_codes, %{}, fn cp, used ->
+      case TrueType.glyph(font, cp) do
+        nil -> used
+        {gid, width} -> Map.put(used, cp, {map_size(used) + 1, gid, width})
+      end
+    end)
+  end
+
   def standard?(key), do: Map.has_key?(@names, key)
   def base_name(key), do: Map.fetch!(@names, key)
 

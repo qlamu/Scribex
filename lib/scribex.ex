@@ -99,6 +99,8 @@ defmodule Scribex do
             debug: false,
             tagged: false,
             pdfa: false,
+            pdfua: false,
+            form_font: :helvetica,
             lang: nil,
             compress: true,
             theme: Theme.new([]),
@@ -197,6 +199,18 @@ defmodule Scribex do
       iex> Scribex.render(doc) =~ "/StructTreeRoot"
       true
 
+  Set `pdfua: :ua1` to target PDF/UA-1 (PDF 1.7). This enables tagging
+  and requires `:lang`, a nonblank `:title` and embedded TrueType fonts.
+  Use `:form_font` to select a registered font for editable text fields.
+  Check the finished file and its reading order as described in
+  [accessible forms](readme.html#accessible-forms-and-pdf-ua-1).
+
+      iex> doc = Scribex.new(pdfua: :ua1, lang: "en", title: "Registration", form_font: :body)
+      iex> doc = Scribex.register_font(doc, :body, File.read!("examples/DejaVuSans-subset.ttf"))
+      iex> doc = Scribex.text_field(doc, 48, 80, "name", label: "Full name")
+      iex> Scribex.render(doc) =~ "/S /Form"
+      true
+
   Set `pdfa: :a2b` to target PDF/A-2b (PDF 1.7), with or without tagging.
   The default is `false`. Use registered TrueType fonts for all text, including
   page numbers. Built-in fonts raise at finalization. Forms, notes and file
@@ -271,8 +285,10 @@ defmodule Scribex do
         title: "",
         author: "",
         debug: false,
-        tagged: false,
+        tagged: opts[:pdfua] == :ua1,
         pdfa: false,
+        pdfua: false,
+        form_font: :helvetica,
         lang: nil,
         compress: true,
         header: nil,
@@ -294,6 +310,12 @@ defmodule Scribex do
 
     PDFA.validate!(opts[:pdfa], opts)
     Tagging.validate!(opts[:tagged], opts[:lang])
+    Tagging.validate_profile!(opts[:pdfua], opts)
+
+    unless is_atom(opts[:form_font]) and opts[:form_font] not in [nil, true, false] and
+             (opts[:form_font] == :helvetica or not Font.standard?(opts[:form_font])),
+           do: raise(ArgumentError, "form_font must be :helvetica or a registered TrueType key")
+
     theme = Theme.new(opts[:theme])
 
     %__MODULE__{
@@ -301,6 +323,8 @@ defmodule Scribex do
       debug: opts[:debug],
       tagged: opts[:tagged],
       pdfa: opts[:pdfa],
+      pdfua: opts[:pdfua],
+      form_font: opts[:form_font],
       lang: opts[:lang],
       table_of_contents: Navigation.contents_options(opts[:table_of_contents], theme),
       title: opts[:title],
@@ -374,6 +398,11 @@ defmodule Scribex do
       else
         font
       end
+
+    font =
+      if doc.form_font == key,
+        do: Map.put(font, :field_encoding, Font.field_encoding(font)),
+        else: font
 
     %{doc | fonts: Map.put(doc.fonts, key, %{font | subset: subset and font.subset})}
   end
@@ -489,10 +518,14 @@ defmodule Scribex do
   @doc group: "Interactive documents"
   @doc """
   Place a single-line AcroForm text field at the top-left point `{x, y}`.
-  Options are `:width` (180), `:height` (24), Helvetica `:size` (11),
+  Options are `:width` (180), `:height` (24), font `:size` (11),
   initial WinAnsi `:value` (empty) and tooltip `:label` (the field name).
   Long values are clipped to the field. Field names must be unique across
   all pages and cannot contain periods. Duplicate names fail when written.
+
+  The default font is Helvetica. Set `:form_font` in `new/1` to use a
+  registered TrueType face, required for text fields with `pdfua: :ua1`.
+  Tagged files include the field label and follow call order for navigation.
 
   Fields and notes leave the cursor in place. Use them on a page or in
   `flow_block/3`, outside transforms, clips, components and repeating regions.

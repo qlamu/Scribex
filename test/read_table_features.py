@@ -35,3 +35,12 @@ for path in sys.argv[1:]:
     assert details["/S"] == "/TD" and inner["/S"] == "/Table"
     assert len(children(inner)) == 7
     assert [cell["/S"] for cell in children(children(inner)[0])] == ["/TH", "/TH"]
+
+    part = children(children(inner)[4])[0]
+    owner, = children(part)
+    assert owner["/S"] == "/Link" and owner["/Alt"] == "Part4"
+    assert owner.raw_get("/P") == part.indirect_reference
+    text, obj = children(owner)
+    assert text["/Type"] == "/MCR" and text.raw_get("/Pg") == last.indirect_reference
+    assert obj["/Type"] == "/OBJR" and obj.raw_get("/Obj") == link
+    assert obj.raw_get("/Pg") == last.indirect_reference

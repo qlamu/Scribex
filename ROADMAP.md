@@ -46,7 +46,7 @@ remains future work.
 1.7.0 adds [tagged PDFs](README.md#tagged-pdfs) with logical reading order,
 headings, table headers, spans and alternative text in both writers.
 The [medieval trail guide](examples/tagged.exs) includes a described route map.
-Annotation tagging and PDF/UA conformance remain future work.
+The 1.13.0 work below extends tagging to annotations.
 
 1.8.0 adds a [template cookbook](COOKBOOK.md) pairing six gallery
 templates with recipes for invoices, résumés, magazines, certificates,
@@ -79,13 +79,14 @@ embedded TrueType fonts, an sRGB output intent and XMP metadata. The
 [collection record](examples/archive.exs) and multi-page reader samples
 passed veraPDF 1.30.4. Archival mode excludes forms, notes and attachments.
 
+1.13.0 [accessibility](README.md#accessible-forms-and-pdfua-1) is implemented
+in this checkout. Tagged PDFs include links, notes and labeled form controls.
+Both writers can target PDF/UA-1. The [reading room pass](examples/accessible.exs)
+and multi-page samples passed veraPDF 1.30.4. The optional PDF.js test checks
+reading order with a virtual screen reader and exercises keyboard navigation.
+Testing with native screen readers and their users remains open.
+
 ## Proposed milestones
-
-### 1.13.0 · Accessibility
-
-Extend the structure tree to annotations and accessible form fields.
-Test reading order, field labels and keyboard navigation with assistive
-technology and validate against a selected PDF/UA profile.
 
 ### 1.14.0 · Document security
 

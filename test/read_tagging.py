@@ -18,12 +18,15 @@ def check(path):
     assert catalog["/MarkInfo"]["/Marked"] and catalog["/Lang"] == "en-GB"
     root = catalog["/StructTreeRoot"]
     nums = root["/ParentTree"]["/Nums"]
-    assert root["/ParentTreeNextKey"] == len(reader.pages) == len(nums) // 2
+    keys = nums[::2]
+    assert keys == sorted(set(keys)) and root["/ParentTreeNextKey"] == max(keys) + 1
+    parents_by_key = dict(zip(keys, nums[1::2]))
+    page_numbers = {}
 
     marked = {}
     for i, page in enumerate(reader.pages):
-        assert page["/StructParents"] == nums[2 * i] == i
-        parents = nums[2 * i + 1]
+        page_numbers[page["/StructParents"]] = i
+        parents = parents_by_key.pop(page["/StructParents"])
         active = None
         count = 0
         for args, op in page.get_contents().operations:
@@ -56,8 +59,19 @@ def check(path):
             return role, [visit(kid, item) for kid in item["/K"]]
         text = []
         for kid in item["/K"]:
+            if kid.get_object()["/Type"] == "/StructElem":
+                link, words = visit(kid, item)
+                assert role == "/P" and link == "/Link"
+                text.append(words)
+                continue
+            if kid["/Type"] == "/OBJR":
+                assert role == "/Link" and kid.raw_get("/Pg") == reader.pages[0].indirect_reference
+                annot, = reader.pages[0]["/Annots"]
+                assert kid.raw_get("/Obj") == annot
+                assert parents_by_key.pop(annot.get_object()["/StructParent"]) == ref
+                continue
             assert kid["/Type"] == "/MCR"
-            page = kid["/Pg"]["/StructParents"]
+            page = page_numbers[kid["/Pg"]["/StructParents"]]
             assert kid.raw_get("/Pg") == reader.pages[page].indirect_reference
             owner, words = marked.pop((page, kid["/MCID"]))
             assert owner == ref
@@ -69,7 +83,7 @@ def check(path):
         if role == "/TD" and text and text[0] == "part1":
             assert item["/A"]["/RowSpan"] == 2 and len(item["/K"]) == 20
         if text == ["Stock", "2"]:
-            assert len(item["/K"]) == 2
+            assert role == "/Link" and len(item["/K"]) == 3
         if text == ["two"]:
             assert len(item["/K"]) == 1
         if text == ["both"]:
@@ -78,7 +92,7 @@ def check(path):
 
     doc, = root["/K"]
     role, children = visit(doc, root)
-    assert not marked and role == "/Document"
+    assert not parents_by_key and not marked and role == "/Document"
     assert children[:10] == [
         ("/H1", "Contents"), ("/P", "Stock2"), ("/H1", "Stock"),
         ("/P", "First line"), ("/Figure", "Échantillon (A) 🚀"), ("/Figure", "Second"),

@@ -12,6 +12,21 @@ defmodule Scribex.Tagging do
            do: raise(ArgumentError, "lang must be a language tag such as en or fr-CA")
   end
 
+  def validate_profile!(false, _), do: :ok
+
+  def validate_profile!(:ua1, opts) do
+    if opts[:pdfa], do: raise(ArgumentError, "cannot combine pdfua and pdfa")
+    unless opts[:tagged], do: raise(ArgumentError, "PDF/UA requires tagging")
+    unless opts[:lang], do: raise(ArgumentError, "PDF/UA requires lang")
+
+    if String.trim(opts[:title]) == "",
+      do: raise(ArgumentError, "PDF/UA requires a nonblank title")
+
+    Scribex.Metadata.validate!(opts, "PDF/UA")
+  end
+
+  def validate_profile!(_, _), do: raise(ArgumentError, "pdfua must be false or :ua1")
+
   def role!(opts, default \\ :p) do
     default = if default == :p and opts[:style] == :heading, do: :h1, else: default
     tag = Keyword.get(opts, :tag, default)
@@ -31,6 +46,30 @@ defmodule Scribex.Tagging do
   def text(%{tagged: false}, _), do: nil
   def text(_, :artifact), do: nil
   def text(_, tag), do: [element(Map.fetch!(@roles, tag))]
+
+  # Keep a single identity across wrapping, font fallback and page breaks.
+  def link(%{tagged: true}, target, text) do
+    label =
+      if byte_size(text) <= 8192 and String.trim(text) != "" do
+        String.replace(text, ~r/\s+/u, " ")
+      else
+        if is_binary(target), do: target, else: Scribex.Navigation.name(target)
+      end
+
+    %{target: target, element: element("Link", label)}
+  end
+
+  def link(_, target, _), do: target
+
+  def link_path(%{element: link}, parent), do: [link | parent || []]
+  def link_path(_, parent), do: parent
+
+  def annotation(%{tagged: false}, item), do: item
+
+  def annotation(_, %{type: :note} = note),
+    do: Map.put(note, :structure, [element("Annot", note.contents)])
+
+  def annotation(_, field), do: Map.put(field, :structure, [element("Form", field.label)])
 
   def table(%{tagged: true}, parent), do: [element("Table") | parent]
   def table(_, _), do: nil

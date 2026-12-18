@@ -9,7 +9,7 @@ defmodule Scribex.InlineText do
       |> Enum.map(fn span ->
         {text, opts} = span!(span)
         unless String.valid?(text), do: raise(ArgumentError, "text must be valid UTF-8")
-        {text, {byte_size(text), style_for.(opts)}}
+        {text, {byte_size(text), style_for.(opts, text)}}
       end)
       |> Enum.unzip()
 

@@ -714,7 +714,7 @@ With `verapdf` on your path, `mix test --include reader test/pdfa_test.exs` also
 
 ## Tagged PDFs
 
-Both writers support opt-in tagging starting with Scribex 1.7.0. Set `tagged: true` to include a structure tree that assistive technology can follow. Tagged files use PDF 1.5 for explicit column header scope, or PDF 1.7 with `pdfa: :a2b`. Set `:lang` to help readers pronounce the text. Scribex accepts 2–8 ASCII letters followed by optional hyphen-separated groups of 1–8 letters or digits, up to 63 bytes overall. It does not check the language registry.
+Both writers support opt-in tagging starting with Scribex 1.7.0. Set `tagged: true` to include a structure tree that assistive technology can follow. Tagged files use PDF 1.5 for explicit column header scope, or PDF 1.7 with `pdfa: :a2b` or `pdfua: :ua1`. Set `:lang` to help readers pronounce the text. Scribex accepts 2–8 ASCII letters followed by optional hyphen-separated groups of 1–8 letters or digits, up to 63 bytes overall. It does not check the language registry.
 
 ```elixir
 alias Scribex, as: PDF
@@ -738,7 +738,54 @@ PDF.write!("stock.pdf", doc)
 - **Tables** have one header row with a column header for each label. Repeated headers are artifacts. Data cells retain their row and column spans, including when a cell continues on another page. The optional table heading defaults to `:h2`.
 - **Figures** need a description of what they convey. Supply `:alt` on each meaningful image, SVG, chart, barcode, QR code or component placement. Use nonblank UTF-8 text up to 8192 bytes without NUL. The default and `alt: ""` mark the entire placement as decorative, including any text inside it. Individual vector shapes are decorative.
 
-Run `mix run examples/tagged.exs walk.pdf` for a medieval-style trail guide with a described route map and a table. Its headings use [Pirata One](https://github.com/google/fonts/tree/main/ofl/pirataone) by Rodrigo Fuenzalida and Nicolas Massi, bundled under the SIL Open Font License in `examples/PirataOne-OFL.txt`. Inspect it with `pdfinfo -struct-text walk.pdf` from Poppler. Check the reading order and descriptions with your target reader. Tagging alone does not establish PDF/UA conformance. Link text remains part of its surrounding text, and annotations, including form controls, have no dedicated structure elements.
+Run `mix run examples/tagged.exs walk.pdf` for a medieval-style trail guide with a described route map and a table. Its headings use [Pirata One](https://github.com/google/fonts/tree/main/ofl/pirataone) by Rodrigo Fuenzalida and Nicolas Massi, bundled under the SIL Open Font License in `examples/PirataOne-OFL.txt`. Inspect it with `pdfinfo -struct-text walk.pdf` from Poppler. Check the reading order and descriptions with your target reader. Tagging alone does not establish PDF/UA conformance.
+
+## Accessible forms and PDF/UA-1
+
+With `tagged: true`, both writers put links, notes and form controls in the structure tree. A linked span stays under its paragraph or table cell, with one Link element for all its clickable rectangles, even across pages. Generated contents entries work the same way. Notes use Annot and fields use Form. Each page requests structure-based tab order. Place controls in the order readers should reach them.
+
+Draw a visible label and supply the same wording in `:label`. Scribex writes the field tooltip and the Form element's alternative text. Tagged fields use the field name when the label is missing or blank. Link descriptions use the span text with whitespace collapsed, falling back to the destination for blank spans and spans over 8,192 bytes.
+
+Use `pdfua: :ua1` in `new/1` or `write_stream!/3` to target PDF/UA-1. This option enables tagging, writes PDF 1.7 with identification and title in XMP, and asks viewers to display the document title.
+
+```elixir
+alias Scribex, as: PDF
+
+opts = [pdfua: :ua1, lang: "en", title: "Registration", form_font: :body]
+
+PDF.write_stream!("registration.pdf", opts, fn doc ->
+  doc
+  |> PDF.register_font(:body, File.read!("examples/DejaVuSans-subset.ttf"))
+  |> PDF.text(48, 64, "Full name", font: :body)
+  |> PDF.text_field(48, 72, "name", label: "Full name")
+  |> PDF.checkbox(48, 116, "copy", label: "Email a copy")
+  |> PDF.text(72, 128, "Email a copy", font: :body)
+end)
+```
+
+- Supply a nonblank `:title`, a document `:lang` and XML-compatible metadata. Explicitly blank field labels, `tagged: false` and combining the PDF/UA and PDF/A profiles are rejected.
+- Use registered TrueType fonts for all text, including headings, table labels, page numbers and generated contents. Set `:form_font` to a registered key before adding text fields. Both writers embed a separate shared font for editing, including the face's available WinAnsi characters. Initial values must use those characters. Check the font covers likely responses.
+- Review headings, table headers, descriptions, contrast and reading order yourself. Start headings at `:h1` and avoid skipping levels. Validate the final PDF after editing. Scribex cannot guarantee conformance for arbitrary content or viewer changes.
+
+Try the reading room pass from the repository root. The library hours URL is a placeholder. The reader suite also runs [veraPDF](https://software.verapdf.org/) on both writers' samples when it is on your path.
+
+```sh
+mkdir -p tmp/ua
+mix run examples/accessible.exs tmp/ua/pass.pdf
+pdfinfo -struct-text tmp/ua/pass.pdf
+verapdf -f ua1 tmp/ua/pass.pdf
+mix test --include reader test/pdfua_test.exs
+```
+
+For an optional keyboard and simulated screen-reader check, use Chrome, Node.js 22 or later, the website's PDF.js and Playwright packages, and Guidepup's virtual screen reader.
+
+```sh
+npm ci --prefix website/wasm
+npm install --prefix tmp/ua --ignore-scripts @guidepup/virtual-screen-reader@0.33.0
+node test/check_accessibility.mjs
+```
+
+Test with your target screen reader and PDF viewer as well. Read from the title through the visit instructions. Tab through Full name, Email address, the renewal checkbox, the storage note and the library hours link. Check that the labels and current values are announced, Space toggles the checkbox and Shift+Tab returns to the previous control. PDF.js 6.5.438 exposes the checkbox label on the surrounding region, so a reader that skips this region may omit the label.
 
 ## Interactive documents
 
@@ -771,7 +818,7 @@ Run `mix run examples/forms.exs forms.pdf` to try the workshop registration form
 
 ## Large reports
 
-`write_stream!/3` writes completed pages to a temporary file beside the destination, then renames it into place after the callback succeeds. Use a single document pipeline within the callback. Memory use includes the current page, shared resources, page references, navigation entries, field names and references, attachments, and the largest group of connected rows. Automatic widths buffer batches of up to 50 groups. Table totals require one group of lookahead. Rows are enumerated once. Finalization adds page totals and builds any requested contents pages in memory. With tagging enabled, the writer also keeps structure references for each marked fragment and builds the structure tree at finalization. Large tagged tables use more memory and produce larger files.
+`write_stream!/3` writes completed pages to a temporary file beside the destination, then renames it into place after the callback succeeds. Use a single document pipeline within the callback. Memory use includes the current page, shared resources, page references, navigation entries, field names and references, attachments, and the largest group of connected rows. Automatic widths buffer batches of up to 50 groups. Table totals require one group of lookahead. Rows are enumerated once. Finalization adds page totals and builds any requested contents pages in memory. With tagging enabled, the writer also keeps structure references for each marked fragment and annotation, including alternative text, and builds the structure tree at finalization. Large tagged tables use more memory and produce larger files, especially when every row contains a link.
 
 ```elixir
 rows = Stream.map(1..10_000, fn n -> ["EXP-#{n}", n] end)

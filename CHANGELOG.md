@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+- Tagged PDFs now connect links, sticky notes, text fields and checkboxes to
+  the structure tree. Wrapped links share one logical element. Form labels
+  supply both tooltips and alternative text.
+- Added `pdfua: :ua1` to both writers for PDF/UA-1 output, with required
+  language, title and embedded fonts. Use `:form_font` to select an embedded
+  TrueType font for editable text fields. Added a reading room pass example
+  and optional veraPDF, keyboard and virtual screen reader checks.
+
 ## 1.12.0
 
 - Added `pdfa: :a2b` to `Scribex.new/1` and `Scribex.write_stream!/3` for

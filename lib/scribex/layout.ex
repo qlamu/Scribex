@@ -470,13 +470,13 @@ defmodule Scribex.Layout do
     max_units = box * 1000 / base.size
 
     spans
-    |> InlineText.logical_lines(fn opts ->
+    |> InlineText.logical_lines(fn opts, text ->
       opts = Theme.options(doc.theme, opts, [:font, :color | Typography.keys()])
 
       Enum.reduce(opts, Typography.style(doc, opts, base), fn
         {:font, key}, s -> %{s | key: key, font: Font.lookup!(doc, key)}
         {:color, value}, s -> %{s | color: Theme.ink(doc.theme, value)}
-        {:link, target}, s -> %{s | link: Navigation.target!(target)}
+        {:link, target}, s -> %{s | link: Tagging.link(doc, Navigation.target!(target), text)}
         _, s -> s
       end)
     end)
@@ -505,7 +505,7 @@ defmodule Scribex.Layout do
           Tagging.mark(doc, path, &Graphics.opacity(&1, opts, draw))
 
         %{structure: path} when doc.tagged ->
-          Tagging.mark(doc, path, &draw_runs(&1, line, style, x, baseline))
+          draw_tagged_line(doc, line, style, x, baseline, path)
 
         _ ->
           draw_runs(doc, line, style, x, baseline)
@@ -518,19 +518,53 @@ defmodule Scribex.Layout do
     end
   end
 
-  defp draw_runs(doc, line, style, x, baseline) do
+  defp runs(line) do
+    line
+    |> TextLayout.expand()
+    |> Enum.chunk_by(fn {_, {style, _, _}, _} -> style end)
+  end
+
+  # Split the marked content only at link boundaries. Keep the same run
+  # advances and rectangles as untagged text, even with multiple fonts.
+  defp draw_tagged_line(doc, line, style, x, baseline, path) do
+    groups = Enum.chunk_by(runs(line), &run_link/1)
+
+    case groups do
+      [] ->
+        Tagging.mark(doc, path, & &1)
+
+      _ ->
+        draw_groups(doc, groups, style, x, baseline, path)
+    end
+  end
+
+  defp run_link([{_, {style, _, _}, _} | _]), do: style.link
+
+  defp draw_groups(doc, [group | rest], style, x, baseline, path) do
+    owner = Tagging.link_path(run_link(hd(group)), path)
+    page = Tagging.mark(doc, owner, &paint_runs(&1, group, style, x, baseline, owner))
+
+    if rest == [] do
+      page
+    else
+      right = Enum.reduce(group, x, &(&2 + advance(&1, style.size)))
+      draw_groups(page, rest, style, right, baseline, path)
+    end
+  end
+
+  defp draw_runs(doc, line, style, x, baseline),
+    do: paint_runs(doc, runs(line), style, x, baseline, nil)
+
+  defp paint_runs(doc, runs, style, x, baseline, path) do
     {doc, _} =
-      line
-      |> TextLayout.expand()
-      |> Enum.chunk_by(fn {_, {style, _, _}, _} -> style end)
-      |> Enum.reduce({doc, x}, fn [{_, {run_style, _, _}, _} | _] = run, {page, x} ->
+      Enum.reduce(runs, {doc, x}, fn [{_, {run_style, _, _}, _} | _] = run, {page, x} ->
         right = x + advance(run, style.size)
         page = draw_run(page, run, run_style, x, baseline, right)
 
         page =
           if run_style.link && right > x do
             top = page.height - baseline + style.size
-            Navigation.link(page, run_style.link, [x, top - style.leading, right, top])
+            Navigation.link(page, run_style.link, [x, top - style.leading, right, top], path)
           else
             page
           end

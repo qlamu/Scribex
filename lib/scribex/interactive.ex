@@ -1,6 +1,6 @@
 defmodule Scribex.Interactive do
   @moduledoc false
-  alias Scribex.Font
+  alias Scribex.{Font, Tagging}
 
   @max_bytes 32 * 1024 * 1024
 
@@ -14,11 +14,29 @@ defmodule Scribex.Interactive do
       do: raise(ArgumentError, "text field needs width > 8 and height >= 1.2 * size + 4")
 
     value = text!(opts[:value], "field value", 4096) |> String.normalize(:nfc)
-    glyphs = Font.glyphs(value, %{font: :helvetica, fallback: [], scale: 1})
-    {bytes, _} = Font.encode(glyphs, :helvetica, %{})
-
+    bytes = field_bytes(doc, value)
     field = %{type: :text, value: value, bytes: bytes, size: size}
-    annotate(doc, x, y, width, height, field!(field, name, opts))
+    annotate(doc, x, y, width, height, field!(doc, field, name, opts))
+  end
+
+  defp field_bytes(%{pdfua: :ua1, form_font: :helvetica}, _),
+    do: raise(ArgumentError, "PDF/UA text fields require a registered TrueType :form_font")
+
+  defp field_bytes(doc, value) do
+    # Keep the existing single-line WinAnsi input contract for both encodings.
+    glyphs = Font.glyphs(value, %{font: :helvetica, fallback: [], scale: 1})
+
+    case Font.lookup!(doc, doc.form_font) do
+      :helvetica ->
+        {bytes, _} = Font.encode(glyphs, :helvetica, %{})
+        bytes
+
+      %{field_encoding: encoding} ->
+        for {cp, _, _} <- glyphs, into: <<>> do
+          {cid, _, _} = Map.get(encoding, cp) || Font.missing!(cp)
+          <<cid::16>>
+        end
+    end
   end
 
   def checkbox(doc, x, y, name, opts) do
@@ -26,16 +44,24 @@ defmodule Scribex.Interactive do
     size = points!(opts[:size], :size)
     unless is_boolean(opts[:checked]), do: raise(ArgumentError, "checked must be boolean")
     field = %{type: :checkbox, checked: opts[:checked]}
-    annotate(doc, x, y, size, size, field!(field, name, opts))
+    annotate(doc, x, y, size, size, field!(doc, field, name, opts))
   end
 
-  defp field!(field, name, opts) do
+  defp field!(doc, field, name, opts) do
     name = text!(name, "field name", 255)
 
     if String.trim(name) == "" or String.contains?(name, "."),
       do: raise(ArgumentError, "field names must be nonblank and cannot contain periods")
 
     label = text!(Keyword.get(opts, :label, name), "field label", 1024)
+
+    label =
+      cond do
+        not doc.tagged or String.trim(label) != "" -> label
+        doc.pdfua -> raise ArgumentError, "PDF/UA field label must be nonblank"
+        true -> name
+      end
+
     Map.merge(field, %{name: name, label: label})
   end
 
@@ -58,6 +84,8 @@ defmodule Scribex.Interactive do
 
     top = doc.height - y
     rect = [x, top - height, x + width, top]
+
+    item = Tagging.annotation(doc, item)
     %{doc | links: [{item, rect} | doc.links]}
   end
 

@@ -1,6 +1,6 @@
 defmodule Scribex.Navigation do
   @moduledoc false
-  alias Scribex.{InlineText, Layout, Page, Theme}
+  alias Scribex.{InlineText, Layout, Page, Tagging, Theme}
 
   def contents_options(false, _), do: false
   def contents_options(true, theme), do: contents_options([], theme)
@@ -56,12 +56,17 @@ defmodule Scribex.Navigation do
   def name({:page, n}), do: "scribex:page:#{n}"
   def name({:dest, id}), do: id
 
-  def link(%{pdfa: :a2b}, uri, _) when is_binary(uri) and byte_size(uri) > 32_767,
-    do: raise(ArgumentError, "PDF/A URI exceeds 32767 bytes")
+  def link(doc, link, rect, path) do
+    target = if is_map(link), do: link.target, else: link
 
-  def link(doc, target, rect) do
+    if doc.pdfa && is_binary(target) && byte_size(target) > 32_767,
+      do: raise(ArgumentError, "PDF/A URI exceeds 32767 bytes")
+
+    # A repeated table band is painted as an artifact. Its live links
+    # still refer to the original header's Link element.
+    item = if is_map(link), do: Map.put(link, :structure, path || [link.element]), else: link
     targets = if is_tuple(target), do: MapSet.put(doc.targets, target), else: doc.targets
-    %{doc | links: [{target, rect} | doc.links], targets: targets}
+    %{doc | links: [{item, rect} | doc.links], targets: targets}
   end
 
   def entry(text, opts) do
@@ -246,7 +251,9 @@ defmodule Scribex.Navigation do
 
   defp contents_rows(page, rows, style, offset) do
     Enum.reduce(rows, page, fn {mark, x, lines}, page ->
-      style = Map.put(style, :structure, Scribex.Tagging.text(page, :p))
+      link = Tagging.link(page, {:dest, mark.id}, mark.title)
+      path = Tagging.link_path(link, Tagging.text(page, :p))
+      style = Map.put(style, :structure, path)
       height = length(lines) * style.leading
       page = if height <= Layout.capacity(page), do: Layout.ensure_room(page, height), else: page
 
@@ -256,7 +263,7 @@ defmodule Scribex.Navigation do
         page =
           if offset do
             number = if i == 0, do: mark.page + offset
-            contents_line(page, style, x, line, number, mark.id)
+            contents_line(page, style, x, line, number, link)
           else
             page
           end
@@ -266,7 +273,7 @@ defmodule Scribex.Navigation do
     end)
   end
 
-  defp contents_line(page, style, x, line, number, id) do
+  defp contents_line(page, style, x, line, number, target) do
     right = page.width - page.left
     top = page.height - page.cursor
     baseline = page.cursor + style.size
@@ -280,6 +287,6 @@ defmodule Scribex.Navigation do
         page
       end
 
-    link(page, {:dest, id}, [x, top - style.leading, right, top])
+    link(page, target, [x, top - style.leading, right, top], style.structure)
   end
 end

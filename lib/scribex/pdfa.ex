@@ -10,15 +10,7 @@ defmodule Scribex.PDFA do
   def validate!(false, _), do: :ok
 
   def validate!(:a2b, opts) do
-    for key <- [:title, :author] do
-      text = opts[key]
-      check_string!(text, key)
-
-      if Regex.match?(~r/[\x00-\x08\x0B\x0C\x0E-\x1F\x{FFFE}\x{FFFF}]/u, text),
-        do: raise(ArgumentError, "PDF/A #{key} contains invalid XML characters")
-    end
-
-    :ok
+    Scribex.Metadata.validate!(opts, "PDF/A")
   end
 
   def validate!(_, _), do: raise(ArgumentError, "pdfa must be false or :a2b")
@@ -57,33 +49,6 @@ defmodule Scribex.PDFA do
   defp depth("Q\n", level), do: level - 1
   defp depth(ops, level) when is_list(ops), do: Enum.reduce(ops, level, &depth/2)
   defp depth(_, level), do: level
-
-  def xmp(doc) do
-    """
-    <?xpacket begin="\uFEFF" id="W5M0MpCehiHzreSzNTczkc9d"?>
-    <x:xmpmeta xmlns:x="adobe:ns:meta/">
-      <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
-        <rdf:Description rdf:about="" xmlns:pdfaid="http://www.aiim.org/pdfa/ns/id/"
-            xmlns:dc="http://purl.org/dc/elements/1.1/">
-          <pdfaid:part>2</pdfaid:part>
-          <pdfaid:conformance>B</pdfaid:conformance>
-          <dc:format>application/pdf</dc:format>
-          <dc:title><rdf:Alt><rdf:li xml:lang="x-default">#{escape(doc.title)}</rdf:li></rdf:Alt></dc:title>
-          <dc:creator><rdf:Seq><rdf:li>#{escape(doc.author)}</rdf:li></rdf:Seq></dc:creator>
-        </rdf:Description>
-      </rdf:RDF>
-    </x:xmpmeta>
-    <?xpacket end="w"?>
-    """
-  end
-
-  defp escape(text) do
-    text
-    |> String.replace("&", "&amp;")
-    |> String.replace("<", "&lt;")
-    |> String.replace(">", "&gt;")
-    |> String.replace("\r", "&#13;")
-  end
 
   # Hash serialized objects incrementally so streaming never rereads a page.
   # The two identifiers match because Scribex always writes a new file.
