@@ -1,12 +1,7 @@
 # Changelog
 
-## Unreleased
+## 1.14.0
 
-- Added a document security guide and interoperability tests for external
-  AES-256 encryption, viewer permissions and digital signatures on both
-  writers' output. Scribex still generates unencrypted, unsigned PDFs.
-- Unknown, duplicate and malformed document options now raise errors without
-  echoing their values, including credentials passed to unsupported options.
 - Tagged PDFs now connect links, sticky notes, text fields and checkboxes to
   the structure tree. Wrapped links share one logical element. Form labels
   supply both tooltips and alternative text.
@@ -14,6 +9,11 @@
   language, title and embedded fonts. Use `:form_font` to select an embedded
   TrueType font for editable text fields. Added a reading room pass example
   and optional veraPDF, keyboard and virtual screen reader checks.
+- Added a document security guide and interoperability tests for external
+  AES-256 encryption, viewer permissions and digital signatures on both
+  writers' output. Scribex still generates unencrypted, unsigned PDFs.
+- Unknown, duplicate and malformed document options now raise errors without
+  echoing their values, including credentials passed to unsupported options.
 
 ## 1.12.0
 

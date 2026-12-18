@@ -1,6 +1,6 @@
 [![Scribex — Generate PDFs in pure Elixir](assets/scribex.png)](https://qlamu.github.io/Scribex/)
 
-[Visit the Scribex website](https://qlamu.github.io/Scribex/) · [Explore the examples](https://qlamu.github.io/Scribex/#examples) · [API reference](https://hexdocs.pm/scribex/Scribex.html)
+[Visit the Scribex website](https://qlamu.github.io/Scribex/) · [Explore the examples](https://qlamu.github.io/Scribex/#examples) · [API reference](https://qlamu.github.io/Scribex/docs/Scribex.html)
 
 Generate PDFs directly in Elixir. The default format is PDF 1.4. Scribex uses Elixir 1.15+ and Erlang/OTP, including the built-in zlib compressor. Your application needs no runtime dependencies, native extensions, network calls or external renderer to generate PDFs.
 
@@ -19,15 +19,15 @@ Generate PDFs directly in Elixir. The default format is PDF 1.4. Scribex uses El
 
 ## Installation
 
-To use Scribex 1.12.0, add the Git tag to `deps/0` in your application’s `mix.exs` and run `mix deps.get`.
+To use Scribex 1.14.0, add the Git tag to `deps/0` in your application’s `mix.exs` and run `mix deps.get`.
 
 ```elixir
-{:scribex, github: "qlamu/Scribex", tag: "v1.12.0"}
+{:scribex, github: "qlamu/Scribex", tag: "v1.14.0"}
 ```
 
 For a published package, check the available versions on [Hex](https://hex.pm/packages/scribex).
 
-Themes require 1.1.0 or later. Containers, rows and grids require 1.2.0 or later. Image fitting and SVG require 1.3.0 or later. Vector charts require 1.4.0 or later. Interactive documents require 1.5.0 or later. Bidirectional layout and Arabic shaping require 1.6.0 or later. Tagged PDFs require 1.7.0 or later. Layout debugging requires 1.9.0 or later. Advanced tables require 1.10.0 or later. The OpenType shaping prototype and archival PDFs require 1.12.0 or later.
+Themes require 1.1.0 or later. Containers, rows and grids require 1.2.0 or later. Image fitting and SVG require 1.3.0 or later. Vector charts require 1.4.0 or later. Interactive documents require 1.5.0 or later. Bidirectional layout and Arabic shaping require 1.6.0 or later. Tagged PDFs require 1.7.0 or later. Layout debugging requires 1.9.0 or later. Advanced tables require 1.10.0 or later. The OpenType shaping prototype and archival PDFs require 1.12.0 or later. Tagged annotations, accessible forms and PDF/UA-1 output require 1.14.0 or later.
 
 ## Getting started
 
@@ -980,7 +980,7 @@ Run `mix run examples/shaping.exs tmp/shaping.pdf` for the type specimen. Its No
 
 Run `mix run examples/page_layouts.exs /tmp/print-run.pdf` for a portrait cover and landscape job list, or `mix run examples/dispatch.exs /tmp/dispatch.pdf` for the two-page dispatch register. Run `mix test` for the regression suite. The small test fonts contain original geometric shapes covering Unicode aliases and BMP/non-BMP mapping.
 
-CI also runs `mix test --include reader` with Python 3, `pypdf`, Pillow and Poppler’s `pdftoppm` installed. This checks text extraction, page totals and PNG transparency, and compares rendered pages with full and subset fonts from both writers. The multilingual tests compare shaped pages against hand-ordered visual references. The tagging tests follow structure references in both directions and compare rendered pages against untagged output.
+CI also runs `mix test --include reader` with Python 3, `pypdf`, `pikepdf`, Pillow and Poppler’s `pdfinfo` and `pdftoppm` installed. This checks text extraction, page totals and PNG transparency, and compares rendered pages with full and subset fonts from both writers. The multilingual tests compare shaped pages against hand-ordered visual references. The tagging tests follow structure references in both directions and compare rendered pages against untagged output.
 
 Run `mix test --include reader test/visual_test.exs` to compare both writers against the reviewed pages in `test/fixtures/visual/`. The report uses an embedded font and covers a chart, alternating row fills, a repeated table header and a final total. The check allows small rasterizer differences. On failure, inspect the rendered PNGs and amplified differences under `tmp/Scribex.VisualTest/` or in the CI visual artifact. For an intentional layout change, review both writers, copy the approved `buffered-1.png` and `buffered-2.png` over `report-1.png` and `report-2.png` in the fixture directory, then rerun the test.
 
