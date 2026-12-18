@@ -55,7 +55,7 @@ function preview(number) {
   page = number;
   const id = selected.dataset.id;
   const invoice = id === "invoice";
-  const count = invoice || ["journal", "page_layouts", "report"].includes(id) ? 2 : 1;
+  const count = invoice || ["journal", "page_layouts", "report", "advanced_tables"].includes(id) ? 2 : 1;
   const sample = invoice && page === 2 ? "invoice-print" : id;
   const label = invoice ? ["Studio", "Print"][page - 1] + " theme" : page + " / " + count;
   all(".open-pdf").forEach(link => link.href = "samples/" + sample + ".pdf");

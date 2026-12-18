@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.10.0
+
+- Added `:cell_style` to `Scribex.table/4` for conditional formatting before
+  measurement. Cells also accept explicit `:font` and `:color` overrides.
+- Added full-width `{:group, label}` rows with `:group_font` and `:group_fill`.
+  Labels repeat below column headers across pages and columns.
+- Added `Scribex.nested_table/3` for body cells. Both writers support one
+  level of nesting, up to 1,000 inner rows including totals, repeated inner
+  labels, split rows and nested PDF tags.
+- Added a two-page kit inventory to the bundled examples and website gallery.
+
 ## 1.9.0
 
 - Added `debug: true` for buffered and streaming PDFs, printable layout

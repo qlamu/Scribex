@@ -10,7 +10,7 @@ cp examples/DejaVuSans-{subset.ttf,LICENSE.txt} examples/PirataOne-{Regular.ttf,
 SCRIBEX_SOURCE_REF="${GITHUB_SHA:-main}" mix docs --warnings-as-errors --formatter html --output "$out/docs"
 mix compile --warnings-as-errors
 templates=(journal invoice resume certificate pass financial_report)
-examples=(page_layouts report images svg charts forms multilingual tagged)
+examples=(page_layouts report advanced_tables images svg charts forms multilingual tagged)
 for name in "${templates[@]}" "${examples[@]}"; do
   script="examples/$name.exs"
   base="$out/samples/$name"

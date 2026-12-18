@@ -61,13 +61,12 @@ with the [proof sheet](examples/debug.exs).
 The Elixir 1.20 compatibility work proposed for 1.8.1 shipped with 1.9.0.
 CI now checks Elixir 1.20 and OTP 29 alongside the older supported toolchains.
 
+1.10.0 implements [advanced tables](README.md#advanced-tables) in this
+checkout. The [kit inventory](examples/advanced_tables.exs) combines
+conditional cell styles, repeating group headers and nested tables in a
+one-pass report. Nested tables buffer up to 1,000 rows per cell.
+
 ## Proposed milestones
-
-### 1.10.0 · Advanced tables
-
-Explore conditional cell styles, repeating group headers and nested tables.
-Define how they interact with row spans, split rows, repeated headings and
-one-pass row streams. Test memory use on large reports.
 
 ### 1.11.0 · Advanced typography
 

@@ -32,8 +32,8 @@ defmodule Scribex.Tagging do
   def text(_, :artifact), do: nil
   def text(_, tag), do: [element(Map.fetch!(@roles, tag))]
 
-  def table(%{tagged: true}), do: element("Table")
-  def table(_), do: nil
+  def table(%{tagged: true}, parent), do: [element("Table") | parent]
+  def table(_, _), do: nil
 
   def rows(rows, nil, _), do: rows
 
@@ -42,8 +42,14 @@ defmodule Scribex.Tagging do
       row = element("TR")
 
       for cell <- cells do
-        element = if header?, do: element("TH"), else: element("TD", {cell.rowspan, cell.colspan})
-        %{cell | style: Map.put(cell.style, :structure, [element, row, table])}
+        element =
+          case header? do
+            true -> element("TH")
+            :group -> element("TH", {:group, cell.colspan})
+            false -> element("TD", {cell.rowspan, cell.colspan})
+          end
+
+        %{cell | style: Map.put(cell.style, :structure, [element, row | table])}
       end
     end
   end

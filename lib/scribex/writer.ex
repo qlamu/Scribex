@@ -518,6 +518,10 @@ defmodule Scribex.Writer do
   end
 
   defp attributes("Figure", alt), do: [" /Alt ", text_string(alt)]
+
+  defp attributes("TH", {:group, cols}),
+    do: [" /A << /O /Table /Scope /Row /ColSpan ", int(cols), " >>"]
+
   defp attributes("TH", _), do: " /A << /O /Table /Scope /Column >>"
   defp attributes("TD", {1, 1}), do: []
 

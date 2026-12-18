@@ -11,13 +11,13 @@ Generate PDFs directly in Elixir. The default format is PDF 1.4. Scribex uses El
 Add [Scribex from Hex](https://hex.pm/packages/scribex) to `deps/0` in your application's `mix.exs` and run `mix deps.get`.
 
 ```elixir
-{:scribex, "~> 1.9"}
+{:scribex, "~> 1.10"}
 ```
 
-This constraint accepts 1.x releases starting at 1.9.0. Themes require 1.1.0 or later. Containers, rows and grids require 1.2.0 or later. Image fitting and SVG require 1.3.0 or later. Vector charts require 1.4.0 or later. Interactive documents require 1.5.0 or later. Bidirectional layout and Arabic shaping require 1.6.0 or later. Tagged PDFs require 1.7.0 or later. Layout debugging requires 1.9.0 or later. To pin this exact Hex release, use the following dependency.
+This constraint accepts 1.x releases starting at 1.10.0. Themes require 1.1.0 or later. Containers, rows and grids require 1.2.0 or later. Image fitting and SVG require 1.3.0 or later. Vector charts require 1.4.0 or later. Interactive documents require 1.5.0 or later. Bidirectional layout and Arabic shaping require 1.6.0 or later. Tagged PDFs require 1.7.0 or later. Layout debugging requires 1.9.0 or later. Advanced tables require 1.10.0 or later. To pin this exact version, use the following dependency.
 
 ```elixir
-{:scribex, "== 1.9.0"}
+{:scribex, "== 1.10.0"}
 ```
 
 ### Upgrading to 1.0
@@ -474,7 +474,7 @@ PDF.write!("report.pdf", doc)
 
 ### Keeping a section heading with its table
 
-Pass `:heading` to `table/4` to keep a section title with the column labels and the first row. The heading can be a string, a list of spans, or `{text, options}` with `:font`, `:size`, `:color`, `:leading`, and `:align`. It defaults to bold Helvetica and wraps to the combined column width. If the first row is too tall to fit with the heading on a fresh page, its first fragment stays with the heading. Only the column labels repeat on continuation pages. An empty table displays its heading and labels together.
+Pass `:heading` to `table/4` to keep a section title with the column labels and the first row. The heading can be a string, a list of spans, or `{text, options}` with `:font`, `:size`, `:color`, `:leading`, and `:align`. It defaults to bold Helvetica and wraps to the combined column width. If the first row is too tall to fit with the heading on a fresh page, its first fragment stays with the heading. Column labels and any active group label repeat on continuation pages. An empty table displays its heading and labels together.
 
 ```elixir
 PDF.table(doc, [{"Shipment", 160}, {"Balance", 90, :right}], [
@@ -507,9 +507,36 @@ PDF.table(doc, columns, rows,
 
 Numeric widths are fixed points including padding. `:auto` sizes a column from its label, totals and the first 50 groups of body rows. Each ordinary row forms one group. Row spans join adjacent rows into a group. Scribex samples single-column cells, shrinks automatic widths when needed, then divides the remaining space among `{:flex, weight}` columns by weight, allowing for minimum glyph widths. Later rows wrap to these widths. A column must accommodate each glyph and its padding.
 
-Wrap a value or a list of styled spans in `{value, options}` to set `:align`, `:valign` (`:top`, `:middle`, `:bottom`), `:background` or `:padding`. A cell background overrides the stripe. Use positive integer `:colspan` and `:rowspan` values and omit the cells they cover. Body rows joined by a span stay together when possible. Oversized groups continue under repeated labels, retaining the original stripe colors.
+Wrap a value or a list of styled spans in `{value, options}` to set `:font`, `:color`, `:align`, `:valign` (`:top`, `:middle`, `:bottom`), `:background` or `:padding`. A cell background overrides the stripe. Use positive integer `:colspan` and `:rowspan` values and omit the cells they cover. Body rows joined by a span stay together when possible. Oversized groups continue under repeated labels, retaining the original stripe colors.
 
 Choose `:horizontal` (default), `:vertical`, `:all` or `:none` for `:borders`. Use `footer: [{"Total", colspan: 3}, "18 €"]` for one total, or `:footer_rows` for several. Totals appear once, with the final body row when they fit together. Set `:footer_fill` and `:footer_font` to style them.
+
+### Advanced tables
+
+Use a group marker to introduce a section, a nested table for line items and a style callback to flag shortages. Run `mix run examples/advanced_tables.exs inventory.pdf` for the two-page version.
+
+```elixir
+alias Scribex, as: PDF
+
+parts = PDF.nested_table([{"Part", {:flex, 1}}, {"Stock", 50, :right}],
+  [["Arm", 26], ["Base", 32]], size: 9, padding: 3)
+
+rows = [{:group, "Lighting"}, ["Reading lamp", parts, -4]]
+style = fn
+  n, _, 3 when n < 0 -> [color: "#A73314", background: "#FCE6DB"]
+  _, _, _ -> []
+end
+
+doc = PDF.table(PDF.new(), [{"Product", 110}, {"Parts", {:flex, 1}}, {"Balance", 70, :right}],
+  rows, cell_style: style, group_fill: "#C9E5DC")
+
+PDF.write!("kits.pdf", doc)
+```
+
+- **Conditional styles** use `:cell_style` once per supplied body cell before measurement. The callback receives the original value without its options, the one-based body row number and the one-based starting column. It skips labels, covered cells and totals. Return `[]` or options for `:font`, `:color`, `:background`, `:padding`, `:align`, `:valign` and `:direction`. Explicit cell options override the callback, which overrides table defaults and stripes. Inline spans can still override text styles. Set spans directly on the cell.
+- **Repeating groups** start with `{:group, label}` in the row stream. A full-width label stays with the first row or its first fragment and repeats below column labels on page and column breaks until the next group. Use `:group_font` and `:group_fill` for defaults, or style a label with `{:group, {"Lighting", background: "#C9E5DC"}}`. Each group needs a body row. Markers preserve stripe and row numbering. Row spans cannot cross markers.
+- **Nested tables** use the available width inside a body cell. The inner table has its own sizing, styling, spans, optional totals and `:cell_style` callback. Use `{parts, padding: 2, colspan: 2}` to style its outer cell. Inner column labels repeat across splits. The outer labels, any group label, inner labels, padding and at least one line of data must fit together. In tagged PDFs the inner table belongs to its containing cell and repeated labels are artifacts.
+- **Streaming limits** allow one level of nesting. Each inner table buffers up to 1,000 rows including totals per placement for measurement, including during automatic width sampling. Use an outer table for larger streams, headings and group markers. Both writers consume each row source once per placement.
 
 ### Positioned graphics
 

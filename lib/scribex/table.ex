@@ -7,80 +7,25 @@ defmodule Scribex.Table do
   @sample_size 50
 
   def draw(doc, specs, rows, opts) do
-    opts = Theme.options(doc.theme, opts)
-    columns = Grid.columns(specs, Keyword.get(opts, :align, :left))
-    body = Layout.style(doc, opts)
-    bold = if is_map(body.font), do: body.key, else: :helvetica_bold
-
-    header =
-      Layout.style(
-        doc,
-        Keyword.merge(opts, font: Keyword.get(opts, :header_font, bold), color: "#FFFFFF")
-      )
-
-    borders = Keyword.get(opts, :borders, :horizontal)
-
-    unless borders in [:none, :horizontal, :vertical, :all],
-      do: raise(ArgumentError, "invalid table borders")
-
-    table = %{
-      theme: doc.theme,
-      columns: List.to_tuple(columns),
-      body: body,
-      padding:
-        Layout.positive!(Theme.points(doc.theme, Keyword.get(opts, :padding, 5)), :padding),
-      borders: borders,
-      border_color:
-        if(Keyword.has_key?(opts, :border_color),
-          do: Theme.ink(doc.theme, opts[:border_color]),
-          else: "0.78 0.81 0.83"
-        ),
-      border_width: Layout.positive!(Keyword.get(opts, :border_width, 0.5), :border_width),
-      stripes: stripes(doc.theme, opts[:striped])
-    }
-
-    labels =
-      Grid.single_row(
-        Enum.map(columns, & &1.label),
-        table,
-        header,
-        Theme.ink(doc.theme, Keyword.get(opts, :header_fill, "#233C50"))
-      )
-
-    footer = footer(doc, table, opts, bold)
-    table = Map.merge(table, %{labels: labels, footer: footer, heading: opts[:heading]})
-    sample_size = if Enum.any?(columns, &(&1.width == :auto)), do: @sample_size, else: 1
+    table = Grid.new(doc, specs, opts, false)
+    sample_size = if table.auto, do: @sample_size, else: 1
 
     {page, state} =
       rows
       |> Grid.groups(table)
-      |> with_footer(footer)
+      |> with_footer(table.footer)
       |> Stream.chunk_every(sample_size)
       |> Enum.reduce({doc, nil}, fn batch, {page, state} ->
-        state = state || prepare(page, table, Enum.concat(batch))
+        state = state || prepare(page, table, Enum.flat_map(batch, &elem(&1, 1)))
 
-        Enum.reduce(batch, {page, state}, fn group, {page, state} ->
-          rows = wrap(page, group, state.edges) |> Tagging.rows(state.structure, false)
-          {place(page, rows, state), %{state | started: true}}
+        Enum.reduce(batch, {page, state}, fn {label, group}, {page, state} ->
+          state = begin_group(page, label, state)
+          rows = wrap(page, Tagging.rows(group, state.structure, false), state.edges)
+          {place(page, rows, state), %{state | started: true, new_group: false}}
         end)
       end)
 
     if state, do: page, else: place(page, [], prepare(page, table, []))
-  end
-
-  defp stripes(_, nil), do: {nil, nil}
-  defp stripes(theme, {odd, even}), do: {Theme.ink(theme, odd), Theme.ink(theme, even)}
-  defp stripes(_, _), do: raise(ArgumentError, "striped expects a pair of colors")
-
-  defp footer(doc, table, opts, bold) do
-    if Keyword.has_key?(opts, :footer) and Keyword.has_key?(opts, :footer_rows),
-      do: raise(ArgumentError, "choose either :footer or :footer_rows")
-
-    rows = if opts[:footer], do: [opts[:footer]], else: Keyword.get(opts, :footer_rows, [])
-    unless is_list(rows), do: raise(ArgumentError, "footer_rows must be a list of rows")
-    style = Layout.style(doc, Keyword.put(opts, :font, Keyword.get(opts, :footer_font, bold)))
-    fill = Theme.ink(doc.theme, Keyword.get(opts, :footer_fill, "#E9EEF2"))
-    Enum.map(rows, &Grid.single_row(&1, table, style, fill))
   end
 
   # Hold one group back so a total stays with the final row whenever possible.
@@ -94,16 +39,19 @@ defmodule Scribex.Table do
         group, [] -> {:cont, group}
         group, previous -> {:cont, previous, group}
       end,
-      fn last -> {:cont, last ++ footer, []} end
+      fn
+        [] -> {:cont, {nil, footer}, []}
+        {label, last} -> {:cont, {label, last ++ footer}, []}
+      end
     )
   end
 
-  defp prepare(doc, table, sample) do
+  defp prepare(doc, table, sample, parent \\ []) do
     widths = Grid.widths(doc, table, sample)
     edges = [0 | Enum.scan(widths, &+/2)] |> List.to_tuple()
     width = Enum.sum(widths)
     heading = heading(doc, table.heading, width)
-    structure = Tagging.table(doc)
+    structure = Tagging.table(doc, parent)
     header = wrap(doc, [table.labels], edges) |> Tagging.rows(structure, true)
     header_height = hd(heights(header))
 
@@ -113,11 +61,21 @@ defmodule Scribex.Table do
       edges: edges,
       width: width,
       started: false,
+      new_group: false,
+      group: [],
+      group_height: 0,
       header: header,
       header_height: header_height,
       heading: heading,
       structure: structure
     })
+  end
+
+  defp begin_group(_, nil, table), do: table
+
+  defp begin_group(doc, label, table) do
+    group = wrap(doc, [label], table.edges) |> Tagging.rows(table.structure, :group)
+    %{table | group: group, group_height: hd(heights(group)), new_group: true}
   end
 
   defp heading(_, nil, _), do: %{height: 0, lines: [], entry: nil}
@@ -162,14 +120,56 @@ defmodule Scribex.Table do
         width = elem(edges, cell.column + cell.colspan) - x
         box = width - 2 * cell.padding
         if box <= 0, do: Grid.invalid_widths!()
-        lines = Layout.fixed_lines(cell.text, box, cell.style, doc)
-
-        cell
-        |> Map.delete(:text)
-        |> Map.merge(%{x: x, width: width, lines: lines, count: length(lines)})
+        box_cell = cell |> Map.delete(:content) |> Map.merge(%{x: x, width: width})
+        wrap_content(doc, box_cell, cell.content, box)
       end)
     end)
   end
+
+  defp wrap_content(doc, cell, %{nested: true} = inner, box) do
+    # Size against the cell's content area. Keep page/column flow in the
+    # outer table, including when a page boundary splits both grids.
+    local = %{doc | columns: %{width: box}}
+    table = prepare(local, inner, inner.rows, Map.get(cell.style, :structure, []))
+    rows = Tagging.rows(inner.rows ++ inner.footer, table.structure, false)
+    rows = wrap(local, rows, table.edges)
+
+    table =
+      Map.take(table, [:header, :header_height, :width, :borders, :border_color, :border_width])
+
+    Map.put(cell, :inner, inner_fragment(table, rows, heights(rows), false))
+  end
+
+  defp wrap_content(doc, cell, text, box) do
+    lines = Layout.fixed_lines(text, box, cell.style, doc)
+    Map.merge(cell, %{lines: lines, count: length(lines)})
+  end
+
+  defp inner_fragment(table, rows, sizes, repeat?) do
+    %{
+      table: table,
+      rows: rows,
+      heights: sizes,
+      repeat: repeat?,
+      height: table.header_height + Enum.sum(sizes)
+    }
+  end
+
+  defp content_height(%{inner: inner}), do: inner.height
+  defp content_height(cell), do: cell.count * cell.style.leading
+
+  defp first_height(%{inner: inner}) do
+    inner.table.header_height +
+      case inner.rows do
+        [] -> 0
+        [row | _] -> first_row_height(row)
+      end
+  end
+
+  defp first_height(cell), do: min(cell.count, 1) * cell.style.leading
+
+  defp first_row_height(row),
+    do: Enum.max(for cell <- row, do: first_height(cell) + 2 * cell.padding)
 
   # A spanning cell constrains the bottom of its final row. Earlier rows can
   # retain their natural heights, including those under overlapping spans.
@@ -179,10 +179,10 @@ defmodule Scribex.Table do
         {minimum, bottoms} =
           Enum.reduce(cells, {top, bottoms}, fn cell, {minimum, acc} ->
             last = index + cell.rowspan - 1
-            bottom = top + cell.count * cell.style.leading + 2 * cell.padding
+            bottom = top + content_height(cell) + 2 * cell.padding
             # A page may end after this row. Leave room for the first line
             # even if all the other cells have less padding.
-            first = top + min(cell.count, 1) * cell.style.leading + 2 * cell.padding
+            first = top + first_height(cell) + 2 * cell.padding
             {max(minimum, first), Map.update(acc, last, bottom, &max(&1, bottom))}
           end)
 
@@ -200,16 +200,21 @@ defmodule Scribex.Table do
     # A first-page region can leave more or less space than the standard body.
     # Keep a group intact if it can fit here or on the next fresh page.
     capacity = max(Layout.remaining(doc), Layout.capacity(Page.following(doc)))
-    room = capacity - heading_height - table.header_height
+    room = capacity - heading_height - header_height(table)
     needed = required_height(doc, rows, Enum.sum(heights), room)
+
+    group_height = if table.new_group, do: table.group_height, else: 0
 
     page =
       cond do
         not table.started ->
           start(doc, table, max(0, needed))
 
-        needed > Layout.remaining(doc) + @epsilon ->
-          draw_header(Columns.advance(doc, table.header_height + needed), table)
+        needed + group_height > Layout.remaining(doc) + @epsilon ->
+          draw_header(Columns.advance(doc, header_height(table) + needed), table)
+
+        table.new_group ->
+          draw_group(doc, table, false)
 
         true ->
           doc
@@ -222,13 +227,13 @@ defmodule Scribex.Table do
   # introduction. Its continuation can use the other columns on that page.
   defp required_height(%{columns: %{step: _}}, [row | _], height, room)
        when height > room + @epsilon do
-    Enum.max(for cell <- row, do: min(cell.count, 1) * cell.style.leading + 2 * cell.padding)
+    first_row_height(row)
   end
 
   defp required_height(_, _, height, room), do: min(height, room)
 
   defp start(doc, table, height) do
-    needed = table.heading.height + table.header_height + height
+    needed = table.heading.height + header_height(table) + height
 
     Layout.check_height!(doc, needed, "table heading and header must fit on one page")
 
@@ -242,21 +247,34 @@ defmodule Scribex.Table do
     draw_header(page, table, false)
   end
 
+  defp header_height(table), do: table.header_height + table.group_height
+
   defp draw_header(doc, table, repeat? \\ true) do
-    if table.header_height > Layout.remaining(doc) + @epsilon,
+    if header_height(table) > Layout.remaining(doc) + @epsilon,
       do:
         Debug.exceeds!(
           doc,
           "table header is taller than the page",
           :height,
-          table.header_height,
+          header_height(table),
           Layout.remaining(doc)
         )
 
+    doc
+    |> draw_band(table, table.header, table.header_height, repeat?)
+    |> draw_group(table, repeat? and not table.new_group)
+  end
+
+  defp draw_group(doc, %{group: []}, _), do: doc
+
+  defp draw_group(doc, table, repeat?),
+    do: draw_band(doc, table, table.group, table.group_height, repeat?)
+
+  defp draw_band(doc, table, rows, height, repeat?) do
     if repeat? and doc.tagged do
-      Tagging.mark(doc, nil, &draw_rows(&1, table, table.header, [table.header_height], true))
+      Tagging.mark(doc, nil, &draw_rows(&1, table, rows, [height], true))
     else
-      draw_rows(doc, table, table.header, [table.header_height], true)
+      draw_rows(doc, table, rows, [height], true)
     end
   end
 
@@ -269,14 +287,14 @@ defmodule Scribex.Table do
       {head, sizes, tail} = split(rows, heights, available)
       tail_heights = heights(tail)
       capacity = Layout.capacity(Page.following(doc))
-      room = capacity - table.header_height
-      needed = table.header_height + required_height(doc, tail, hd(tail_heights), room)
+      room = capacity - header_height(table)
+      needed = header_height(table) + required_height(doc, tail, hd(tail_heights), room)
 
       page =
         doc
         |> draw_rows(table, head, sizes)
         |> Columns.advance(min(needed, capacity))
-        |> draw_header(table)
+        |> draw_header(%{table | new_group: false})
 
       fragments(page, table, tail, tail_heights)
     end
@@ -328,10 +346,30 @@ defmodule Scribex.Table do
     {head, carry}
   end
 
+  defp split_cell(%{inner: inner} = cell, height) do
+    available = height - 2 * cell.padding
+
+    cond do
+      inner.height <= available + @epsilon ->
+        blank = cell |> Map.delete(:inner) |> Map.merge(%{lines: [], count: 0})
+        {cell, blank}
+
+      first_height(cell) > available + @epsilon ->
+        raise ArgumentError, "page needs room for nested table labels and the first line of data"
+
+      true ->
+        {head, sizes, tail} =
+          split(inner.rows, inner.heights, available - inner.table.header_height)
+
+        {%{cell | inner: inner_fragment(inner.table, head, sizes, inner.repeat)},
+         %{cell | inner: inner_fragment(inner.table, tail, heights(tail), true)}}
+    end
+  end
+
   defp split_cell(cell, height) do
     fits = floor((height - 2 * cell.padding + @epsilon) / cell.style.leading)
 
-    if fits < 1 and cell.count > 0,
+    if fits < 0 or (fits < 1 and cell.count > 0),
       do:
         raise(
           ArgumentError,
@@ -391,8 +429,7 @@ defmodule Scribex.Table do
     doc =
       if doc.debug, do: Debug.box(doc, :cell, cell.x, top, cell.width, bottom - top), else: doc
 
-    style = cell.style
-    extra = bottom - top - 2 * cell.padding - cell.count * style.leading
+    extra = bottom - top - 2 * cell.padding - content_height(cell)
 
     offset =
       case cell.valign do
@@ -401,7 +438,31 @@ defmodule Scribex.Table do
         :bottom -> extra
       end
 
-    baseline = top + cell.padding + offset + style.size
+    draw_content(doc, cell, top + cell.padding + offset)
+  end
+
+  defp draw_content(doc, %{inner: inner} = cell, top) do
+    table = inner.table
+    extra = cell.width - 2 * cell.padding - table.width
+
+    offset =
+      case cell.style.align do
+        :right -> extra
+        :center -> extra / 2
+        _ -> 0
+      end
+
+    drawn =
+      %{doc | left: cell.x + cell.padding + offset, cursor: top}
+      |> draw_band(table, table.header, table.header_height, inner.repeat)
+      |> draw_rows(table, inner.rows, inner.heights)
+
+    %{drawn | left: doc.left, cursor: doc.cursor}
+  end
+
+  defp draw_content(doc, cell, top) do
+    style = cell.style
+    baseline = top + style.size
     box = cell.width - 2 * cell.padding
 
     Enum.reduce(Enum.with_index(cell.lines), doc, fn {line, i}, page ->

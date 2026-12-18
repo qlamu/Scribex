@@ -131,7 +131,15 @@ defmodule Scribex do
   @typedoc "A column width in points, an automatically measured width or a proportional share."
   @type column_width :: number() | :auto | {:flex, number()}
   @typedoc "A cell value, optionally paired with cell layout options. Lists may contain inline spans."
-  @type cell :: String.Chars.t() | [span()] | {String.Chars.t() | [span()], keyword()}
+  @type cell ::
+          String.Chars.t()
+          | [span()]
+          | nested_table()
+          | {String.Chars.t() | [span()] | nested_table(), keyword()}
+  @typedoc "A table to place in a body cell. See `nested_table/3`."
+  @opaque nested_table :: {:nested_table, [column(), ...], Enumerable.t(), keyword()}
+  @typedoc "Returns style options for a body value and its one-based row and column."
+  @type cell_style :: (term(), pos_integer(), pos_integer() -> keyword())
   @typedoc "Column label, width and optional alignment."
   @type column ::
           {cell(), column_width()} | {cell(), column_width(), :left | :center | :right | :justify}
@@ -988,7 +996,19 @@ defmodule Scribex do
   Column labels become column headers. Repeated copies are decorative.
   The optional heading accepts `:tag` as in `paragraph/3` and defaults to `:h2`.
 
-  Wrap a cell as `{value, options}` for `:background`, `:padding`, `:align`,
+  Insert `{:group, label}` before a body row to start a full-width group.
+  The label repeats below the column labels on continuation pages and
+  columns until the next group. Use `:group_font` and `:group_fill` for
+  defaults or pass `{text, options}` as the label to style a single group.
+  Group labels do not count as body rows. Row spans cannot cross a group.
+
+  Pass a `t:cell_style/0` callback as `:cell_style`. It receives the unwrapped
+  value and one-based body row and column numbers once per supplied body cell,
+  before measuring. Spans use their starting column. Return a keyword list
+  with any of `:font`, `:color`, `:background`, `:padding`, `:align`, `:direction`
+  or `:valign`, or `[]` for no changes. Explicit cell options take precedence.
+
+  Wrap a cell as `{value, options}` for `:font`, `:color`, `:background`, `:padding`, `:align`,
   `:valign` (top, middle, bottom), `:colspan` or `:rowspan`. Omit covered cells.
   Use `:striped` with a pair of colors, `:borders` (horizontal, vertical, all,
   or none), `:border_color` and `:border_width`. Pass `:footer` for one total
@@ -1004,29 +1024,34 @@ defmodule Scribex do
   """
   @spec table(t(), [column(), ...], Enumerable.t(), keyword()) :: t()
   def table(doc, columns, rows, opts \\ []) when is_list(columns) do
-    Scribex.Table.draw(
-      doc,
-      columns,
-      rows,
-      Keyword.validate!(
-        opts,
-        @style_keys ++
-          [
-            :header_font,
-            :header_fill,
-            :padding,
-            :heading,
-            :striped,
-            :borders,
-            :border_color,
-            :border_width,
-            :footer,
-            :footer_rows,
-            :footer_fill,
-            :footer_font
-          ]
-      )
-    )
+    Scribex.Table.draw(doc, columns, rows, opts)
+  end
+
+  @doc group: "Text and tables"
+  @doc """
+  Build a table for a body cell of `table/4`. Its columns share the cell's
+  inner width. It uses its own table options and the document theme.
+  Inner column labels repeat when the cell continues on another page.
+  Wrap the result in `{value, options}` for outer padding, alignment or spans.
+
+  Supports one level of nesting. The inner rows are enumerated once per
+  placement and buffered for measurement (up to 1,000 rows including totals).
+  Use `table/4` directly for larger streams. Section headings and group
+  headers belong to the outer table.
+
+      iex> details = Scribex.nested_table([{"Part", {:flex, 1}}], [["Lens"], ["Cap"]])
+      iex> rows = [{:group, "Photo"}, [details, -10]]
+      iex> style = fn value, _, col -> if col == 2 and value < 0, do: [color: "#AA2200"], else: [] end
+      iex> doc = Scribex.table(Scribex.new(), [{"Kit", 180}, {"Balance", 80}], rows, cell_style: style)
+      iex> String.starts_with?(Scribex.render(doc), "%PDF")
+      true
+  """
+  @spec nested_table([column(), ...], Enumerable.t(), keyword()) :: nested_table()
+  def nested_table(columns, rows, opts \\ []) do
+    unless is_list(columns) and columns != [] and Enumerable.impl_for(rows),
+      do: raise(ArgumentError, "nested_table requires columns and an enumerable of rows")
+
+    {:nested_table, columns, rows, Scribex.Table.Grid.options!(opts, true)}
   end
 
   @doc group: "Output"
