@@ -63,7 +63,7 @@ defmodule Scribex.OpenTypeTest do
       )
     end
 
-    for table <- [<<1>>, <<1::16, 0::16, 10::16, 10::16, 10::16, 65535::16>>] do
+    for table <- [<<1>>, <<1::16, 0::16, 10::16, 10::16, 10::16, 65_535::16>>] do
       assert_raise ArgumentError, ~r/OpenType/, fn ->
         TrueType.OpenType.parse(%{"GSUB" => table})
       end

@@ -58,6 +58,7 @@ defmodule Scribex.DrawingTest do
           [{:line_to, 1, 2}],
           [{:curve_to, 0, 0, 1, 1, 2, 2}],
           [{:move_to, 1, :bad}],
+          [{:move_to, 0, 0}, :close | :invalid],
           [{:move_to, 0, 0}, {:line_to, 1}],
           [{:move_to, 0, 0}, {:curve_to, 0, 1, 2, :bad, 3, 4}],
           [{:move_to, 0, 0}, "S"]

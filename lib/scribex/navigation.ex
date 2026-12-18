@@ -131,12 +131,13 @@ defmodule Scribex.Navigation do
     marks = Enum.reverse(doc.marks)
     bookmarks = for mark <- marks, mark.title != nil, do: mark
 
-    Enum.reduce(bookmarks, 0, fn bookmark, previous ->
-      if bookmark.level > previous + 1,
-        do: raise(ArgumentError, "bookmark levels cannot skip a parent")
+    _last_level =
+      Enum.reduce(bookmarks, 0, fn bookmark, previous ->
+        if bookmark.level > previous + 1,
+          do: raise(ArgumentError, "bookmark levels cannot skip a parent")
 
-      bookmark.level
-    end)
+        bookmark.level
+      end)
 
     destinations =
       Enum.reduce(marks, %{}, fn

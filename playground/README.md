@@ -5,8 +5,9 @@ on the website uses the same editor, examples and [renderer](lib/playground.ex)
 as the local tool. It runs entirely in the browser. The instructions below
 describe the local Python server.
 
-Run `python3 playground/server.py` from the checkout with Elixir, Mix,
-Python 3 and Poppler's `pdftoppm` on your path. The server compiles the
+With Elixir, Mix, Python 3 and Poppler's `pdftoppm` on your path, run
+`mix deps.get --only dev --check-locked` once from the checkout, then
+start the server with `python3 playground/server.py`. The server compiles the
 checkout once at startup. Open <http://127.0.0.1:8735/> and press Ctrl+C
 in the terminal to stop it. Restart after changing the library.
 

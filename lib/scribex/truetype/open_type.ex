@@ -102,7 +102,9 @@ defmodule Scribex.TrueType.OpenType do
   end
 
   defp ligature(sub, id, rest) do
-    if index = u16(sub, 0) == 1 && covered(child(sub, 2), id) do
+    index = u16(sub, 0) == 1 && covered(child(sub, 2), id)
+
+    if index do
       set = tail(sub, indexed(sub, 4, index))
       n = count(set, 0, 512)
 
@@ -110,7 +112,8 @@ defmodule Scribex.TrueType.OpenType do
         lig = child(set, 2 + i * 2)
         size = count(lig, 2, 32)
         if size < 2, do: invalid!()
-        if tail = components(lig, 4, size - 1, rest), do: {u16(lig, 0), tail}
+        tail = components(lig, 4, size - 1, rest)
+        if tail, do: {u16(lig, 0), tail}
       end)
     end
   end

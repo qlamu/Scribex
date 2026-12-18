@@ -4,8 +4,8 @@ defmodule Scribex.Layout do
     Bidi,
     Columns,
     Debug,
-    Graphics,
     Font,
+    Graphics,
     InlineText,
     Navigation,
     Page,
@@ -675,6 +675,8 @@ defmodule Scribex.Layout do
 
   def polygon_path(_, _), do: raise(ArgumentError, "polygon needs at least three {x, y} points")
 
+  # length/1 in the guard rejects improper lists before Enum.map/2.
+  # credo:disable-for-next-line Credo.Check.Warning.ExpensiveEmptyEnumCheck
   def path(doc, [{:move_to, _, _} | _] = commands) when length(commands) > 0,
     do: Enum.map(commands, &path_command(doc, &1))
 

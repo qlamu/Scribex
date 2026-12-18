@@ -48,6 +48,7 @@ defmodule Scribex.QRCode do
   end
 
   @doc false
+  @spec draw(Scribex.t(), number(), number(), t(), keyword()) :: Scribex.t()
   def draw(doc, x, y, symbol, opts) do
     opts = Keyword.validate!(opts, module_size: 3)
     unit = Layout.positive!(opts[:module_size], :module_size)

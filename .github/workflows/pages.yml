@@ -37,7 +37,7 @@ jobs:
           node-version: '24'
       - run: mix local.hex --force
       - run: mix local.rebar --force
-      - run: mix deps.get --only docs --check-locked
+      - run: mix deps.get --check-locked
       - run: mix deps.get --check-locked && npm ci --ignore-scripts --omit=optional
         working-directory: website/wasm
       - run: sudo apt-get update && sudo apt-get install -y poppler-utils fonts-urw-base35

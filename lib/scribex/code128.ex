@@ -102,6 +102,7 @@ defmodule Scribex.Code128 do
   defp shortest(plans), do: plans |> Enum.reject(&is_nil/1) |> Enum.min_by(&elem(&1, 0))
 
   @doc false
+  @spec draw(Scribex.t(), number(), number(), t(), keyword()) :: Scribex.t()
   def draw(doc, x, y, %__MODULE__{} = symbol, opts) do
     opts = Keyword.validate!(opts, module_width: 1.2, height: 40)
     unit = Layout.positive!(opts[:module_width], :module_width)

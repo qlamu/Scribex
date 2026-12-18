@@ -111,18 +111,20 @@ defmodule Scribex.SVG do
   end
 
   defp transform(value) do
-    with [_, kind, args] <- Regex.run(~r/\A(translate|scale|rotate)\s*\(([^()]*)\)\z/, value) do
-      case {kind, Path.numbers(args)} do
-        {"translate", [x]} -> [translate: {x, 0}]
-        {"translate", [x, y]} -> [translate: {x, y}]
-        {"scale", [s]} -> [scale: s]
-        {"scale", [x, y]} -> [scale: {x, y}]
-        {"rotate", [a]} -> [rotate: a]
-        {"rotate", [a, x, y]} -> [rotate: a, origin: {x, y}]
-        _ -> raise ArgumentError, "invalid SVG transform arguments"
-      end
-    else
-      _ -> raise ArgumentError, "unsupported SVG transform"
+    case Regex.run(~r/\A(translate|scale|rotate)\s*\(([^()]*)\)\z/, value) do
+      [_, kind, args] ->
+        case {kind, Path.numbers(args)} do
+          {"translate", [x]} -> [translate: {x, 0}]
+          {"translate", [x, y]} -> [translate: {x, y}]
+          {"scale", [s]} -> [scale: s]
+          {"scale", [x, y]} -> [scale: {x, y}]
+          {"rotate", [a]} -> [rotate: a]
+          {"rotate", [a, x, y]} -> [rotate: a, origin: {x, y}]
+          _ -> raise ArgumentError, "invalid SVG transform arguments"
+        end
+
+      nil ->
+        raise ArgumentError, "unsupported SVG transform"
     end
   end
 

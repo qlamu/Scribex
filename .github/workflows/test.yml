@@ -31,7 +31,9 @@ jobs:
           echo "SCRIBEX_TEST_SIGNATURES=1" >> "$GITHUB_ENV"
       - run: sudo apt-get update && sudo apt-get install -y poppler-utils
       - run: mix local.hex --force
+      - run: mix deps.get --check-locked
       - run: mix format --check-formatted
+      - run: mix credo --strict
       - run: mix compile --warnings-as-errors
       - name: Check the local playground
         run: python3 -B playground/test_server.py
@@ -45,7 +47,6 @@ jobs:
           if-no-files-found: ignore
       - name: Build the reference and verify the release archive
         run: |
-          mix deps.get --only docs --check-locked
           mix docs --warnings-as-errors
           mix hex.build --output tmp/scribex.tar
           elixir test/check_package.exs tmp/scribex.tar doc

@@ -42,10 +42,12 @@ defmodule Scribex.TrueType do
       descent: scale.(i16(tables["hhea"], 6)),
       cap: cap,
       flags: flags,
-      angle: angle / 65536,
+      angle: angle / 65_536,
       box: Enum.map([36, 38, 40, 42], &scale.(i16(tables["head"], &1)))
     }
   rescue
+    # Keep input bytes out of the public exception stacktrace.
+    # credo:disable-for-next-line Credo.Check.Warning.RaiseInsideRescue
     KeyError -> raise ArgumentError, "missing required TrueType table"
   end
 

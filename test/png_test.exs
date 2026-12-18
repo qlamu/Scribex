@@ -59,7 +59,7 @@ defmodule Scribex.PNGTest do
     key = <<1000::16, 2000::16, 3000::16>>
     raw = <<0, key::binary, 1001::16, 2000::16, 3000::16>>
     assert planes(png(2, 1, 16, 2, raw, [{"tRNS", key}])) == {<<4, 8, 12, 4, 8, 12>>, <<0, 255>>}
-    assert planes(png(1, 1, 16, 6, <<0, key::binary, 32768::16>>)) == {<<4, 8, 12>>, <<128>>}
+    assert planes(png(1, 1, 16, 6, <<0, key::binary, 32_768::16>>)) == {<<4, 8, 12>>, <<128>>}
     assert planes(png(1, 1, 8, 6, <<0, 77, 88, 99, 255>>)) == {<<77, 88, 99>>, nil}
   end
 

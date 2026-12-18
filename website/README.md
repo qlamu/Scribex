@@ -5,7 +5,7 @@ The [GitHub Pages site](https://qlamu.github.io/Scribex/) pairs each PDF with th
 ```sh
 mix local.hex --force
 mix local.rebar --force
-mix deps.get --only docs --check-locked
+mix deps.get --check-locked
 (cd website/wasm && mix deps.get --check-locked && npm ci --ignore-scripts --omit=optional)
 bash website/build.sh
 python3 -m http.server 8734 --bind 127.0.0.1 --directory tmp/site

@@ -81,6 +81,8 @@ defmodule Scribex.PNG.Scanlines do
       :ok = :zlib.inflateEnd(z)
       IO.iodata_to_binary(chunks)
     rescue
+      # Keep input bytes out of the public exception stacktrace.
+      # credo:disable-for-next-line Credo.Check.Warning.RaiseInsideRescue
       ErlangError -> raise ArgumentError, "invalid PNG compressed data"
     after
       :zlib.close(z)

@@ -50,7 +50,7 @@ defmodule Scribex.Page do
     %{page | layouts: [layout | doc.layouts], left: left, cursor: Layout.body_top(page)}
   end
 
-  defp geometry(layout, opts, numbers, theme) do
+  defp page_size(layout, opts) do
     {w, h} =
       case Keyword.get_lazy(opts, :size, fn -> {layout.width, layout.height} end) do
         :a4 -> {595.28, 841.89}
@@ -61,13 +61,16 @@ defmodule Scribex.Page do
         _ -> raise ArgumentError, "invalid page size"
       end
 
-    {w, h} =
-      case Keyword.get(opts, :orientation, :as_given) do
-        :as_given -> {w, h}
-        :landscape -> {max(w, h), min(w, h)}
-        :portrait -> {min(w, h), max(w, h)}
-        _ -> raise ArgumentError, "orientation must be :portrait or :landscape"
-      end
+    case Keyword.get(opts, :orientation, :as_given) do
+      :as_given -> {w, h}
+      :landscape -> {max(w, h), min(w, h)}
+      :portrait -> {min(w, h), max(w, h)}
+      _ -> raise ArgumentError, "orientation must be :portrait or :landscape"
+    end
+  end
+
+  defp geometry(layout, opts, numbers, theme) do
+    {w, h} = page_size(layout, opts)
 
     {mx, my} =
       case Keyword.get_lazy(opts, :margin, fn -> {layout.left, layout.top} end) do

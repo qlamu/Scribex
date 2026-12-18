@@ -71,6 +71,8 @@ defmodule Scribex do
     Writer
   }
 
+  # The opaque document carries layout, resources and output state across calls.
+  # credo:disable-for-next-line Credo.Check.Warning.StructFieldAmount
   defstruct width: 595.28,
             height: 841.89,
             left: 48,

@@ -1,4 +1,5 @@
 defmodule ScribexPlayground do
+  @moduledoc false
   use Application
   use GenServer
 

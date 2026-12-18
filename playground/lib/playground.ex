@@ -1,6 +1,7 @@
 # Treat the quoted expression as data. Never expand or
 # evaluate it, including arguments to otherwise supported Scribex functions.
 defmodule Playground do
+  @moduledoc false
   @calls %{
     paragraph: 1,
     space: 1,
@@ -98,8 +99,13 @@ defmodule Playground do
         raise ArgumentError, "Unexpected Scribex.#{name} call."
     end
   rescue
-    error in ArgumentError -> raise ArgumentError, "Line #{line}: #{error.message}"
-    _ -> raise ArgumentError, "Line #{line}: Check the arguments to Scribex.#{name}."
+    error in ArgumentError ->
+      reraise ArgumentError, [message: "Line #{line}: #{error.message}"], __STACKTRACE__
+
+    _ ->
+      reraise ArgumentError,
+              [message: "Line #{line}: Check the arguments to Scribex.#{name}."],
+              __STACKTRACE__
   end
 
   defp options(args, arity) do

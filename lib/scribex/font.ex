@@ -157,7 +157,7 @@ defmodule Scribex.Font do
 
           _ ->
             cid = map_size(used) + 1
-            if cid > 65535, do: raise(ArgumentError, "too many distinct characters in one font")
+            if cid > 65_535, do: raise(ArgumentError, "too many distinct characters in one font")
             {<<cid::16>>, Map.put(used, cp, {cid, gid, width})}
         end
       end)

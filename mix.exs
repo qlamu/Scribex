@@ -23,7 +23,10 @@ defmodule Scribex.MixProject do
         files:
           ~w(lib/**/*.ex examples/*.exs examples/DejaVuSans-subset.ttf examples/DejaVuSans-LICENSE.txt examples/PirataOne-Regular.ttf examples/PirataOne-OFL.txt examples/NotoSansArabic-subset.ttf examples/NotoSansDevanagari-subset.ttf examples/Noto-OFL.txt assets/scribex.png assets/sRGB-v2-magic.icc mix.exs .formatter.exs README.md COOKBOOK.md CHANGELOG.md LICENSE)
       ],
-      deps: [{:ex_doc, "~> 0.40.5", only: :docs, runtime: false}],
+      deps: [
+        {:credo, "~> 1.7", only: [:dev, :test], runtime: false},
+        {:ex_doc, "~> 0.40.5", only: :docs, runtime: false}
+      ],
       docs: [
         main: "readme",
         assets: %{"assets" => "assets"},

@@ -60,13 +60,15 @@ defmodule Scribex.PNG do
 
   defp chunk!(_), do: raise(ArgumentError, "incomplete PNG chunk")
 
+  defguardp valid_palette(state, type, depth, palette)
+            when type in [2, 3, 6] and state.palette == nil and state.transparency == nil and
+                   state.data == [] and byte_size(palette) in 3..768 and
+                   rem(byte_size(palette), 3) == 0 and
+                   (type != 3 or byte_size(palette) <= 3 * (1 <<< depth))
+
   defp chunks!(bytes, state, type, depth) do
     case chunk!(bytes) do
-      {"PLTE", palette, rest}
-      when type in [2, 3, 6] and state.palette == nil and
-             state.transparency == nil and state.data == [] and byte_size(palette) in 3..768 and
-             rem(byte_size(palette), 3) == 0 and
-             (type != 3 or byte_size(palette) <= 3 * (1 <<< depth)) ->
+      {"PLTE", palette, rest} when valid_palette(state, type, depth, palette) ->
         chunks!(rest, %{state | palette: palette}, type, depth)
 
       {"tRNS", alpha, rest}
