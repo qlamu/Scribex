@@ -31,7 +31,7 @@ defmodule Scribex do
 
   Use UTF-8 text. Built-in fonts use WinAnsi. For additional characters,
   register a static TrueType font with `register_font/4`. See `paragraph/3`
-  for bidirectional layout and basic Arabic shaping. Image and font
+  for bidirectional layout and `register_font/4` for OpenType shaping. Image and font
   arguments are file contents. Supply trusted input files.
 
   Each call returns a new document. Always use the returned value. Invalid
@@ -319,6 +319,18 @@ defmodule Scribex do
   @doc """
   Register a static TrueType font. Used fonts are subset at render time unless
   their embedding flags forbid it. Set `subset: false` to embed the full font.
+
+  The default `shaping: :basic` preserves existing layout. Use `shaping: :opentype`
+  with `direction: :auto`, `:ltr` or `:rtl` on text to try Arabic joining and
+  mark attachment or Devanagari vowel reordering and conjuncts. This prototype
+  requires a supported GSUB feature in the default language of `arab` or
+  `dev2`. Other scripts and unsupported lookups are skipped. Keep each
+  syllable in one style and font. See the README for limits.
+
+      iex> bytes = File.read!("examples/NotoSansDevanagari-subset.ttf")
+      iex> doc = Scribex.new() |> Scribex.register_font(:hi, bytes, shaping: :opentype)
+      iex> Scribex.measure(doc, "क्षि", font: :hi, direction: :auto, size: 20)
+      19.42
   """
   @spec register_font(t(), atom(), binary()) :: t()
   @spec register_font(t(), atom(), binary(), keyword()) :: t()
@@ -326,9 +338,27 @@ defmodule Scribex do
     if Font.standard?(key) or Map.has_key?(doc.fonts, key),
       do: raise(ArgumentError, "font already registered: #{key}")
 
-    subset = Keyword.validate!(opts, subset: true)[:subset]
+    opts = Keyword.validate!(opts, subset: true, shaping: :basic)
+    subset = opts[:subset]
+
+    unless opts[:shaping] in [:basic, :opentype],
+      do: raise(ArgumentError, "shaping must be :basic or :opentype")
+
     unless is_boolean(subset), do: raise(ArgumentError, "subset must be a boolean")
     font = TrueType.parse!(data)
+
+    font =
+      if opts[:shaping] == :opentype do
+        plans = TrueType.OpenType.parse(font.tables)
+
+        if plans == %{},
+          do: raise(ArgumentError, "OpenType shaping requires arab or dev2 GSUB features")
+
+        Map.put(font, :opentype, plans)
+      else
+        font
+      end
+
     %{doc | fonts: Map.put(doc.fonts, key, %{font | subset: subset and font.subset})}
   end
 
@@ -614,7 +644,8 @@ defmodule Scribex do
   Basic Arabic shaping requires a TrueType font covering Arabic Presentation
   Forms-B. Connected sequences stay together. Lam-alef uses the first letter's
   style. Explicit bidi embeddings, overrides, isolates and join controls are
-  unsupported, as are general OpenType substitution and mark positioning.
+  unsupported. See `register_font/4` for opt-in OpenType shaping of Arabic
+  and Devanagari. The default `:logical` direction bypasses both shapers.
 
       iex> doc = Scribex.new() |> Scribex.paragraph("Flight 210", direction: :auto)
       iex> Scribex.measure(doc, "210", direction: :rtl, font: :courier, size: 10)

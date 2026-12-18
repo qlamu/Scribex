@@ -78,8 +78,22 @@ defmodule Scribex.Font do
     if parts != codes, do: complete(candidates, parts, style)
   end
 
+  # Respect normal fallback priority, even when only a later face has GSUB.
+  def shaping_face(%{font: font, fallback: []}, _, _) when not is_map_key(font, :opentype),
+    do: nil
+
+  def shaping_face(style, codes, script) do
+    [{style.key, style.font} | style.fallback]
+    |> Enum.find(fn {_, font} -> Enum.all?(codes, &glyph(font, &1)) end)
+    |> case do
+      {key, %{opentype: %{^script => plan}} = font} -> {%{style | key: key, font: font}, plan}
+      _ -> nil
+    end
+  end
+
   def display({cp, _}), do: cp
   def display(cp), do: cp
+  def source({:ot, _, text}), do: text
   def source({_, text}), do: text
   def source(cp), do: <<cp::utf8>>
 
@@ -119,6 +133,12 @@ defmodule Scribex.Font do
   def encode(glyphs, font, state) when is_map(font) do
     {codes, state} =
       Enum.map_reduce(glyphs, state, fn {cp, {_, gid, width}, _}, used ->
+        cp =
+          case cp do
+            {:ot, ^gid, text, _, _} -> {:ot, gid, text}
+            _ -> cp
+          end
+
         case used do
           %{^cp => {cid, _, _}} ->
             {<<cid::16>>, used}

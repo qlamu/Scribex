@@ -1,6 +1,6 @@
 defmodule Scribex.TextLayout do
   @moduledoc false
-  alias Scribex.{Bidi, Font, Typography}
+  alias Scribex.{Bidi, Font, Shaping, Typography}
 
   # WinAnsi cannot represent multi-scalar graphemes. Keep the lightweight
   # scalar path for ordinary reports with no registered faces in use.
@@ -50,18 +50,18 @@ defmodule Scribex.TextLayout do
       |> Enum.flat_map(fn {{text, marks, style}, i} ->
         # Letters are already in visual order (leftmost logical end first).
         index = if(i < last, do: 1, else: 0) + if(i > 0, do: 2, else: 0)
-        form = Enum.at(Map.fetch!(@forms, text), index)
-
-        key =
-          case text do
-            <<base::utf8>> when index == 0 or base == 0x640 -> base
-            _ -> {form, text}
-          end
-
-        Font.cluster([key | String.to_charlist(marks)], style)
+        Shaping.arabic(text, marks, index, style) || basic_arabic(text, marks, index, style)
       end)
 
     shape(tail, [{cp, {1, glyphs}, width(glyphs)} | acc])
+  end
+
+  defp shape([{{<<cp::utf8, _::binary>> = text, style}, level} = item | tail], acc)
+       when cp in 0x904..0x939 do
+    case Shaping.devanagari(text, style, level, tail) do
+      nil -> shape(tail, [unit(item) | acc])
+      {glyphs, rest} -> shape(rest, [{cp, {level, glyphs}, width(glyphs)} | acc])
+    end
   end
 
   defp shape([{{<<cp::utf8>>, _}, _} | tail], acc) when cp in [0x200E, 0x200F, 0x61C],
@@ -69,16 +69,28 @@ defmodule Scribex.TextLayout do
 
   defp shape([item | tail], acc), do: shape(tail, [unit(item) | acc])
 
+  defp basic_arabic(text, {left, right}, index, style) do
+    form = Enum.at(Map.fetch!(@forms, text), index)
+
+    key =
+      case text do
+        <<base::utf8>> when index == 0 or base == 0x640 -> base
+        _ -> {form, text}
+      end
+
+    Font.cluster([key | String.to_charlist(left <> right)], style)
+  end
+
   defp connected(
          [{{<<"ل", marks::binary>>, style}, 1}, {{<<a::utf8, rest::binary>>, _}, 1} | tail],
          acc
        )
        when a in [0x622, 0x623, 0x625, 0x627],
-       do: {[{<<"ل", a::utf8>>, marks <> rest, style} | acc], tail}
+       do: {[{<<"ل", a::utf8>>, {marks, rest}, style} | acc], tail}
 
   defp connected([{{<<cp::utf8, marks::binary>>, style}, 1} | tail], acc) do
     text = <<cp::utf8>>
-    acc = [{text, marks, style} | acc]
+    acc = [{text, {marks, ""}, style} | acc]
 
     case tail do
       [{{<<next::utf8, _::binary>>, _}, 1} | _]

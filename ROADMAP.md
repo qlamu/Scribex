@@ -40,8 +40,8 @@ rendering and file extraction for both writers.
 1.6.0 adds [grapheme-aware fallback and bidirectional layout](README.md#bidirectional-text-and-arabic-shaping).
 The [departures board](examples/multilingual.exs) mixes five writing systems
 with flight numbers. Reader tests compare Hebrew, mixed text and basic Arabic
-shaping to hand-ordered reference lines. Broader Unicode bidi coverage,
-OpenType substitution and mark positioning remain future work.
+shaping to hand-ordered reference lines. Broader Unicode bidi coverage
+remains future work.
 
 1.7.0 adds [tagged PDFs](README.md#tagged-pdfs) with logical reading order,
 headings, table headers, spans and alternative text in both writers.
@@ -66,13 +66,14 @@ checkout. The [kit inventory](examples/advanced_tables.exs) combines
 conditional cell styles, repeating group headers and nested tables in a
 one-pass report. Nested tables buffer up to 1,000 rows per cell.
 
+The 1.11.0 [advanced typography prototype](README.md#opentype-shaping-prototype)
+is implemented in this checkout and unreleased. The [type specimen](examples/shaping.exs)
+uses OpenType features for Arabic joining and marks and Devanagari vowel
+reordering and conjuncts. Tests check placement and wrap boundaries against
+HarfBuzz fixtures and extract Unicode from both writers. Broader lookup
+coverage, other Indic scripts and complex clusters remain future work.
+
 ## Proposed milestones
-
-### 1.11.0 · Advanced typography
-
-Prototype OpenType substitution and positioning for Arabic joining and
-marks, then Indic reordering and conjuncts. Compare glyph placement, line
-breaking and extracted Unicode against independently shaped fixtures.
 
 ### 1.12.0 · Archival documents
 

@@ -26,7 +26,7 @@ defmodule Scribex.TrueType.Subset do
         "hhea" => replace(tables["hhea"], 34, <<count::16>>),
         "hmtx" => for(id <- ids, into: <<>>, do: metric(font, id)),
         "maxp" => replace(tables["maxp"], 4, <<count::16>>),
-        "cmap" => cmap(entries),
+        "cmap" => cmap(entries, font, mapping),
         "post" => <<3::16, 0::16, binary_part(tables["post"], 4, 28)::binary>>
       })
       |> assemble()
@@ -122,10 +122,27 @@ defmodule Scribex.TrueType.Subset do
   end
 
   # Format 12 covers both BMP and supplementary characters, including aliases.
-  defp cmap(entries) do
+  defp cmap(entries, font, remapped) do
     # A literal presentation form and a shaped character can use the same
     # outline with different ToUnicode values. The font cmap needs it once.
-    mapping = Map.new(entries, fn {key, {_, gid, _}} -> {Scribex.Font.display(key), gid} end)
+    # For reordered text the Unicode slice attached to a CID need not name
+    # its outline. Only copy original cmap associations for retained glyphs.
+    mapping =
+      Enum.reduce(entries, %{}, fn
+        {{:ot, _, source}, _}, acc ->
+          for <<cp::utf8 <- source>>, reduce: acc do
+            acc ->
+              with {id, _} <- Scribex.TrueType.glyph(font, cp),
+                   {:ok, gid} <- Map.fetch(remapped, id) do
+                Map.put(acc, cp, gid)
+              else
+                _ -> acc
+              end
+          end
+
+        {key, {_, gid, _}}, acc ->
+          Map.put(acc, Scribex.Font.display(key), gid)
+      end)
 
     groups =
       for {cp, gid} <- Enum.sort(mapping), into: <<>>, do: <<cp::32, cp::32, gid::32>>

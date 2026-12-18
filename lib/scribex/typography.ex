@@ -78,9 +78,59 @@ defmodule Scribex.Typography do
 
   # TJ offsets are subtracted in thousandths of the current run's font size.
   # Between runs the next absolute text origin already includes the adjustment.
+  # Split only at marks that need moving. Ts is in points, TJ in
+  # thousandths of the scaled font size. Restore both axes after the mark.
+  def show(bytes, glyphs, %{font: %{opentype: _}} = style) do
+    {parts, _} =
+      glyphs
+      |> Enum.chunk_by(&positioned?/1)
+      |> Enum.map_reduce(bytes, fn [head | _] = run, bytes ->
+        n = length(run) * 2
+        <<part::binary-size(^n), rest::binary>> = bytes
+
+        if positioned?(head) do
+          {marks, _} = Enum.map_reduce(run, part, &mark(&1, &2, style))
+          {marks, rest}
+        else
+          # Include any adjustment on the last glyph before the next run.
+          {_, {_, _, natural}, advance} = List.last(run)
+          delta = natural - advance / style.scale
+          extra = if delta == 0, do: [], else: ["[", offset(nil, delta), "] TJ "]
+          {[chunks(part, run, style.scale, 2, 0, []), " ", extra], rest}
+        end
+      end)
+
+    parts
+  end
+
   def show(bytes, glyphs, style) do
     stride = if is_map(style.font), do: 2, else: 1
     chunks(bytes, glyphs, style.scale, stride, 0, [])
+  end
+
+  defp positioned?({{:ot, _, _, x, y}, _, _}), do: x != 0 or y != 0
+  defp positioned?(_), do: false
+
+  defp mark(
+         {{:ot, _, _, x, y}, {_, _, natural}, advance},
+         <<cid::binary-size(2), rest::binary>>,
+         style
+       ) do
+    rise = y * style.size * style.scale / 1000
+    correction = x + natural - advance / style.scale
+
+    part = [
+      Layout.number(rise),
+      " Ts [",
+      offset(nil, -x),
+      " <",
+      Base.encode16(cid),
+      "> ",
+      offset(nil, correction),
+      "] TJ 0 Ts "
+    ]
+
+    {part, rest}
   end
 
   defp chunks(bytes, [_], _, _, _, []), do: ["<", Base.encode16(bytes), "> Tj"]

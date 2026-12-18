@@ -440,7 +440,7 @@ doc =
   )
 ```
 
-- `kerning: true` applies pair adjustments for Helvetica, Times and static TrueType fonts with horizontal format 0 pairs in the classic `kern` table. Courier remains monospaced. OpenType GPOS positioning is unsupported.
+- `kerning: true` applies pair adjustments for Helvetica, Times and static TrueType fonts with horizontal format 0 pairs in the classic `kern` table. Courier remains monospaced. This option does not enable GPOS kerning.
 - `character_spacing: 0.5` adds half a point between adjacent graphemes or joined sequences. Negative values tighten the text. A span’s spacing applies after its glyphs, including at a change of style. Lines have no trailing adjustment. Kerning and extra spacing are off by default.
 - `underline: true` and `strikethrough: true` follow the text color and size. Use `script: :superscript` or `script: :subscript` for raised or lowered text at 70% size. Return to `:normal` to restore the baseline. Leading stays fixed.
 - `align: :justify` distributes extra space between words in wrapped paragraphs and table cells. Each final line, including lines terminated by an explicit newline or form feed, stays left aligned. Nonbreaking spaces keep their width.
@@ -827,10 +827,34 @@ PDF.write!("notice.pdf", doc)
 - **Placement** stays physical. Set `:align` separately. Direction leaves table column order, coordinates and margins unchanged. Use the same options for `measure/3` and `text/5`, or for `measure_paragraph/3` and `paragraph/3`.
 - **Styles** can set `:direction` on a paragraph, table, cell, table heading, page number or contents list. Spans share the enclosing direction and retain their own fonts, colors and links. Keep a lam-alef pair in one span because the ligature takes the first letter's style.
 - **Supported text** includes Latin, Greek and Cyrillic mixed with Hebrew or basic Arabic, Western and Arabic-Indic digits, decimal separators and common paired brackets. Resolution uses a subset of the [Unicode bidirectional algorithm](https://www.unicode.org/reports/tr9/). Explicit embeddings, overrides, isolates and join controls raise in bidirectional modes.
-- **Arabic** uses contextual forms for U+0621–U+063A and U+0640–U+064A, including lam-alef ligatures. Supply a static TrueType font with the necessary Arabic Presentation Forms-B in its Unicode cmap. Keep connected letters in the same font. A connected sequence stays together during wrapping. Give it enough width or reduce the size. The PDF maps shaped glyphs to source letters. Readers can differ in the order of mixed text and punctuation when copying or extracting.
-- **Limits** include no general OpenType GSUB/GPOS processing, mark positioning, Indic shaping or emoji sequence composition. The font reader supports Unicode cmap formats 4 and 12 in static TrueType files. OpenType CFF, collections and variable fonts are unsupported. Interactive text fields still use WinAnsi.
+- **Basic Arabic** uses contextual forms for U+0621–U+063A and U+0640–U+064A, including lam-alef ligatures. Supply a static TrueType font with the necessary Arabic Presentation Forms-B in its Unicode cmap. Keep connected letters in the same font. A connected sequence stays together during wrapping. Give it enough width or reduce the size. The PDF maps shaped glyphs to source letters. Readers can differ in the order of mixed text and punctuation when copying or extracting.
+- **Limits** include no emoji sequence composition. See the [OpenType prototype](#opentype-shaping-prototype) for Arabic marks and Devanagari. The font reader supports Unicode cmap formats 4 and 12 in static TrueType files. OpenType CFF, collections and variable fonts are unsupported. Interactive text fields still use WinAnsi.
 
 Run `mix run examples/multilingual.exs departures.pdf` for the departures board. The bundled DejaVu Sans subset covers the example's scripts and has its own license in `examples/DejaVuSans-LICENSE.txt`.
+
+### OpenType shaping prototype
+
+On the development branch, register a static TrueType font with `shaping: :opentype` and set a direction on the text. The defaults remain `shaping: :basic` and `direction: :logical`. Logical direction bypasses shaping even on an opted-in font.
+
+```elixir
+alias Scribex, as: PDF
+
+doc =
+  PDF.new()
+  |> PDF.register_font(:ar, File.read!("examples/NotoSansArabic-subset.ttf"), shaping: :opentype)
+  |> PDF.register_font(:hi, File.read!("examples/NotoSansDevanagari-subset.ttf"), shaping: :opentype)
+  |> PDF.paragraph("سَلَام", font: :ar, direction: :auto, align: :right, size: 28)
+  |> PDF.paragraph("क्षि शक्ति", font: :hi, direction: :auto, size: 28)
+
+PDF.write!("scripts.pdf", doc)
+```
+
+- **Arabic** uses the joining range above with the font’s own contextual glyphs, lam-alef ligatures and anchors for marks on letters, ligatures and other marks. Presentation Forms-B are unnecessary with a suitable OpenType font.
+- **Devanagari** supports common consonant clusters with virama, half forms, reph, conjuncts such as क्ष and त्र, and pre-base short i. Keep a syllable in one style and face. The prototype limits each Devanagari syllable and each Arabic letter or lam-alef with its marks to 32 code points.
+- **Layout** uses the same shaped advances for measurement, wrapping and drawing. Tracking and line breaks stay outside a shaped syllable. Both writers preserve logical Unicode across reordered glyphs. Individual character selection and extraction can vary by reader.
+- **Font support** requires a recognized GSUB feature in the default language for `arab` or `dev2`. Scribex handles single and ligature substitutions, selected format 3 chaining rules, GPOS mark attachment and selected horizontal pair adjustments. Other lookups, language variants, complex Indic clusters and other Indic scripts are outside this prototype. Unsupported rules are skipped, so check the output with your fonts.
+
+Run `mix run examples/shaping.exs tmp/shaping.pdf` for the type specimen. Its Noto Sans Arabic and Noto Sans Devanagari subsets are bundled under the [SIL Open Font License](https://github.com/qlamu/Scribex/blob/main/examples/Noto-OFL.txt). Tests compare glyphs, offsets, advances and wrapping with fixtures generated by HarfBuzz. Only regenerating those fixtures requires Python’s `uharfbuzz`.
 
 ## Run the example and tests
 

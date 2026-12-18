@@ -101,9 +101,14 @@ defmodule Scribex.TrueType do
     id = lookup(font.cmap, cp)
 
     if id > 0 and id < font.glyph_count do
-      advance = u16(font.metrics, min(id, font.metrics_count - 1) * 4)
-      {id, round(advance * 1000 / font.units)}
+      {id, width(font, id)}
     end
+  end
+
+  def width(font, id) do
+    if id <= 0 or id >= font.glyph_count, do: raise(ArgumentError, "invalid TrueType glyph index")
+    advance = u16(font.metrics, min(id, font.metrics_count - 1) * 4)
+    round(advance * 1000 / font.units)
   end
 
   # Horizontal format 0 pairs, kept in their sorted binary representation.

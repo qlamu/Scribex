@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- Added `shaping: :opentype` to `Scribex.register_font/4` for a prototype of
+  Arabic joining and mark placement, plus Devanagari vowel reordering,
+  half forms and conjuncts. Use `direction: :auto`, `:ltr` or `:rtl` on text.
+  Existing defaults are unchanged.
+- Added a type specimen with two licensed Noto font subsets and regression
+  tests against HarfBuzz glyph positions and advances in both writers.
+
 ## 1.10.0
 
 - Added `:cell_style` to `Scribex.table/4` for conditional formatting before
