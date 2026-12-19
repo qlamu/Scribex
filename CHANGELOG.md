@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.15.0
 
 - Added `exif_orientation: true` to `image/6` for JPEG and PNG rotations
   and reflections. Fitting and cropping use the displayed dimensions.

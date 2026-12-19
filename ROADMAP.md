@@ -4,13 +4,13 @@ Scribex should make a one-page invoice easy to write and a large report
 practical to stream. Keep the 1.x API stable, consume row sources once and
 generate PDFs in pure Elixir with zero runtime dependencies.
 
-Direct streaming is available on the development branch. See the
+Scribex 1.15.0 adds direct streaming. See the
 [Phoenix action](README.md#stream-a-download-while-building-it) and
 [multipart upload example](README.md#multipart-uploads-to-object-storage).
 The synchronous callback keeps the builder in the calling process and
 lets the client pause generation at each page.
 
-The development branch also supports [archival invoices](README.md#archival-invoices)
+This release also supports [archival invoices](README.md#archival-invoices)
 with PDF/A-3b associated files and a Factur-X 1.09 MINIMUM example.
 
 The [reading room pass](examples/accessible.exs) now includes multiline
@@ -23,7 +23,7 @@ The reader suite checks all eight orientations, including reflected crops
 and transparent PNGs, in both writers.
 
 The proposals below have no release dates or version numbers assigned.
-See the [changelog](CHANGELOG.md) for what shipped through 1.14.0, the
+See the [changelog](CHANGELOG.md) for what shipped through 1.15.0, the
 [gallery](https://qlamu.github.io/Scribex/#examples) and [cookbook](COOKBOOK.md)
 for working examples, and [AGENTS.md](AGENTS.md) for verification guidelines.
 

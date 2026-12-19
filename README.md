@@ -22,10 +22,10 @@ Generate PDFs directly in Elixir. The default format is PDF 1.4. Scribex uses El
 Add [Scribex from Hex](https://hex.pm/packages/scribex) to `deps/0` in your application’s `mix.exs` and run `mix deps.get`.
 
 ```elixir
-{:scribex, "~> 1.14.0"}
+{:scribex, "~> 1.15.0"}
 ```
 
-Themes require 1.1.0 or later. Containers, rows and grids require 1.2.0 or later. Image fitting and SVG require 1.3.0 or later. Vector charts require 1.4.0 or later. Interactive documents require 1.5.0 or later. Bidirectional layout and Arabic shaping require 1.6.0 or later. Tagged PDFs require 1.7.0 or later. Layout debugging requires 1.9.0 or later. Advanced tables require 1.10.0 or later. The OpenType shaping prototype and archival PDFs require 1.12.0 or later. Tagged annotations, accessible forms and PDF/UA-1 output require 1.14.0 or later.
+Themes require 1.1.0 or later. Containers, rows and grids require 1.2.0 or later. Image fitting and SVG require 1.3.0 or later. Vector charts require 1.4.0 or later. Interactive documents require 1.5.0 or later. Bidirectional layout and Arabic shaping require 1.6.0 or later. Tagged PDFs require 1.7.0 or later. Layout debugging requires 1.9.0 or later. Advanced tables require 1.10.0 or later. The OpenType shaping prototype and archival PDFs require 1.12.0 or later. Tagged annotations, text fields and checkboxes in PDF/UA-1 output require 1.14.0 or later. Direct streaming, multipart uploads, PDF/A-3b, Factur-X MINIMUM, multiline fields, radio groups, dropdowns and EXIF orientation require 1.15.0 or later.
 
 ## Getting started
 
@@ -134,7 +134,7 @@ Browsers with a PDF viewer can open the preview inline. For private reports, aut
 
 ### Stream a download while building it
 
-On the development branch, `Scribex.stream_to/4` sends iodata directly to [`Plug.Conn.chunk/2`](https://hexdocs.pm/plug/Plug.Conn.html#chunk/2). Add this action to the controller above and route `get "/reports/shipments", ReportController, :shipments` to it.
+Since 1.15.0, `Scribex.stream_to/4` sends iodata directly to [`Plug.Conn.chunk/2`](https://hexdocs.pm/plug/Plug.Conn.html#chunk/2). Add this action to the controller above and route `get "/reports/shipments", ReportController, :shipments` to it.
 
 ```elixir
 def shipments(conn, _params) do
@@ -792,7 +792,7 @@ With `verapdf` on your path, `mix test --include reader test/pdfa_test.exs` also
 
 ### Archival invoices
 
-On the development branch, `pdfa: :a3b` targets PDF/A-3b with the same embedded fonts, color profile and layout restrictions as PDF/A-2b. Use it with `new/1`, `write_stream!/3` or `stream_to/4`. Each attachment is an [associated file](https://pdfa.org/files-inside-pdf) on the document. The file specification appears in both the catalog’s `/AF` array and the attachments name tree.
+Since 1.15.0, `pdfa: :a3b` targets PDF/A-3b with the same embedded fonts, color profile and layout restrictions as PDF/A-2b. Use it with `new/1`, `write_stream!/3` or `stream_to/4`. Each attachment is an [associated file](https://pdfa.org/files-inside-pdf) on the document. The file specification appears in both the catalog’s `/AF` array and the attachments name tree.
 
 Supply a MIME type and an explicit `:relationship` for every file. Choose `:source` for source material, `:data` for structured data, `:alternative` for an equivalent representation, `:supplement` for supporting material or `:unspecified` for an unknown relationship. Optionally supply the file’s `:modified_at` as a UTC `DateTime`. Scribex omits the file parameters when the date is unknown. All streaming modes retain attachments until finalization, with a combined limit of 32 MiB and 256 files.
 
@@ -1108,7 +1108,7 @@ Run `mix run examples/multilingual.exs departures.pdf` for the departures board.
 
 ### OpenType shaping prototype
 
-On the development branch, register a static TrueType font with `shaping: :opentype` and set a direction on the text. The defaults remain `shaping: :basic` and `direction: :logical`. Logical direction bypasses shaping even on an opted-in font.
+Register a static TrueType font with `shaping: :opentype` and set a direction on the text. The defaults remain `shaping: :basic` and `direction: :logical`. Logical direction bypasses shaping even on an opted-in font.
 
 ```elixir
 alias Scribex, as: PDF
