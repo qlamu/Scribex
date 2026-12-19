@@ -130,6 +130,8 @@ defmodule Scribex.Layout do
     end)
   end
 
+  def wrap_glyphs(glyphs, max_units), do: wrap_line({nil, glyphs}, max_units, :left)
+
   defp wrap_line({base, glyphs}, max_units, align) do
     [first | rest] = wrap(glyphs, max_units, [], 0, nil)
     lines = [first | trim_blank_continuations(rest)]

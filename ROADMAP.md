@@ -13,6 +13,11 @@ lets the client pause generation at each page.
 The development branch also supports [archival invoices](README.md#archival-invoices)
 with PDF/A-3b associated files and a Factur-X 1.09 MINIMUM example.
 
+The [reading room pass](examples/accessible.exs) now includes multiline
+text, radio buttons and a dropdown. The reader suite checks both writers'
+labels, tab order, printed appearances and saved edits. The [PDF.js check](test/check_accessibility.mjs)
+supports Chrome, Firefox, WebKit and an optional Safari WebDriver session.
+
 The proposals below have no release dates or version numbers assigned.
 See the [changelog](CHANGELOG.md) for what shipped through 1.14.0, the
 [gallery](https://qlamu.github.io/Scribex/#examples) and [cookbook](COOKBOOK.md)
@@ -20,15 +25,12 @@ for working examples, and [AGENTS.md](AGENTS.md) for verification guidelines.
 
 ## Next
 
-### Accessible forms
+### Accessible forms in native readers
 
-Extend the [reading room pass](examples/accessible.exs) with multiline
-text first, then radio groups and select fields. For each control, verify
-labels, tab order and printed appearance in both writers' output. Edit,
-save and reopen each form to check its values.
-Extend the [PDF.js check](test/check_accessibility.mjs) beyond
-Chromium to Firefox and Safari. Pair automated PDF/UA-1 checks with feedback
-from people using native screen readers.
+Run the [keyboard checks](README.md#accessible-forms) in Safari with remote
+automation enabled. Pair the automated PDF/UA-1 checks with feedback from
+people using native screen readers. Record the reader, viewer and operating
+system versions alongside any missed labels, values or navigation steps.
 
 ## Longer-term design work
 

@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Added multiline text fields, radio groups and single-choice dropdowns
+  with printable appearances and per-control labels. The reading room pass
+  demonstrates all three in buffered and streaming PDF/UA-1 output.
 - Added `pdfa: :a3b` for PDF/A-3b output and document-level associated files
   with explicit MIME types and relationships. PDF/A-2b still rejects attachments.
 - Added `factur_x: :minimum` to `attach_file/4` for Factur-X metadata and a

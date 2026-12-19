@@ -5,6 +5,34 @@ defmodule Scribex.PDFUATest do
   @font File.read!(Path.expand("../examples/DejaVuSans-subset.ttf", __DIR__))
   @opts [pdfua: :ua1, lang: "en", title: "Names & <addresses>", form_font: :body]
 
+  test "radio buttons need no font, but all text and dropdown options require an embedded face" do
+    doc = PDF.new(Keyword.delete(@opts, :form_font))
+    pdf = doc |> PDF.radio_group(20, 20, "time", ["AM", "PM"]) |> PDF.render()
+    refute pdf =~ "Helvetica"
+
+    assert_raise ArgumentError, ~r/form_font/, fn ->
+      PDF.select_field(doc, 20, 20, "city", ["Paris"])
+    end
+
+    assert_raise ArgumentError, ~r/form_font/, fn ->
+      PDF.text_field(doc, 20, 20, "a", multiline: true)
+    end
+
+    assert_raise ArgumentError, ~r/label/, fn ->
+      PDF.radio_group(doc, 20, 20, "r", ["a", "b"], label: " ")
+    end
+
+    doc = PDF.new(@opts) |> PDF.register_font(:body, @font)
+
+    assert_raise ArgumentError, ~r/label/, fn ->
+      PDF.select_field(doc, 20, 20, "s", ["a"], label: "")
+    end
+
+    pdf = doc |> PDF.select_field(20, 20, "s", ["Café", "Paris"]) |> PDF.render()
+    assert pdf =~ "/ToUnicode"
+    refute pdf =~ "Helvetica"
+  end
+
   test "only the requested profile declares PDF/UA" do
     for opts <- [[], [tagged: true], [pdfa: :a2b, tagged: true]] do
       pdf = PDF.render(PDF.new(opts))
@@ -110,12 +138,27 @@ defmodule Scribex.PDFUATest do
       |> PDF.add_page()
       |> PDF.text_field(48, 48, "City")
       |> PDF.checkbox(48, 80, "post", label: "Send by post")
+      |> PDF.text_field(48, 120, "access",
+        label: "Access requests",
+        multiline: true,
+        value: "Quiet seat\r\nNear the door"
+      )
+      |> PDF.radio_group(48, 200, "visit", [{"AM", "Morning"}, {"PM", "Afternoon"}],
+        label: "Visit time",
+        value: "AM"
+      )
+      |> PDF.select_field(48, 260, "room", ["Main hall", "Café", "Quiet room"],
+        label: "Reading room",
+        value: "Café"
+      )
     end
 
     buffered = Path.join(dir, "buffered.pdf")
     stream = Path.join(dir, "stream.pdf")
     PDF.write!(buffered, build.(PDF.new([compress: false] ++ opts)))
     PDF.write_stream!(stream, opts, build)
+    {:ok, chunks} = PDF.stream_to([], fn chunks, data -> {:ok, [data | chunks]} end, opts, build)
+    assert IO.iodata_to_binary(Enum.reverse(chunks)) == File.read!(stream)
 
     {out, status} =
       System.cmd("python3", [Path.join(__DIR__, "read_pdfua.py"), buffered, stream],

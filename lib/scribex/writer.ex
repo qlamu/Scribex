@@ -246,15 +246,18 @@ defmodule Scribex.Writer do
   defp annotations([], objects, form, _), do: {[], [], objects, form}
 
   defp annotations(items, objects, form, doc) do
-    {refs, {owners, objects, form}} =
-      Enum.map_reduce(Enum.reverse(items), {[], objects, form}, fn
-        {item, rect}, {owners, acc, form} ->
-          {id, acc, form} = annotation(item, rect, acc, form, doc)
-          owners = if doc.tagged, do: [{item.structure, id} | owners], else: owners
-          {[ref(id), " "], {owners, acc, form}}
+    {entries, {objects, form}} =
+      Enum.flat_map_reduce(Enum.reverse(items), {objects, form}, fn {item, rect}, {acc, form} ->
+        if match?(%{name: _}, item) and MapSet.member?(form.names, item.name),
+          do: raise(ArgumentError, "duplicate form field #{inspect(item.name)}")
+
+        {entries, acc, form} = annotation(item, rect, acc, form, doc)
+        {entries, {acc, form}}
       end)
 
-    {[" /Annots [", refs, "]"], Enum.reverse(owners), objects, form}
+    refs = for {_, id} <- entries, do: [ref(id), " "]
+    owners = for {item, id} <- entries, doc.tagged, do: {item.structure, id}
+    {[" /Annots [", refs, "]"], owners, objects, form}
   end
 
   defp add_annotation({id, _} = objects, subtype, rect, attrs, doc) do
@@ -279,13 +282,66 @@ defmodule Scribex.Writer do
     ]
 
     {id, objects} = add_annotation(objects, "Text", rect, dict, doc)
-    {id, objects, form}
+    {[{note, id}], objects, form}
+  end
+
+  defp annotation(%{type: :radio} = group, [x, _, right, top], objects, form, doc) do
+    size = right - x
+    {off, on, {next, _} = objects} = radio_appearances(objects, size, doc.compress)
+    # The parent follows its consecutive widgets. Only it belongs in /Fields.
+    parent = next + length(group.choices)
+
+    {entries, objects} =
+      group.choices
+      |> Enum.with_index()
+      |> Enum.map_reduce(objects, fn {choice, index}, objects ->
+        y = top - index * group.spacing
+        state = if choice.value == group.value, do: choice.value, else: "Off"
+        label = text_string(choice.label)
+
+        attrs = [
+          "/F 4 /Parent ",
+          ref(parent),
+          " /TU ",
+          label,
+          " /Contents ",
+          label,
+          " /AS /",
+          state,
+          " /AP << /N << /Off ",
+          ref(off),
+          " /",
+          choice.value,
+          " ",
+          ref(on),
+          " >> >>"
+        ]
+
+        {id, objects} = add_annotation(objects, "Widget", [x, y - size, right, y], attrs, doc)
+        {{choice, id}, objects}
+      end)
+
+    kids = for {_, id} <- entries, do: [ref(id), " "]
+
+    {^parent, objects} =
+      add(objects, [
+        "<< /FT /Btn /Ff 49152 /T ",
+        text_string(group.name),
+        " /TU ",
+        text_string(group.label),
+        " /V /",
+        group.value,
+        " /DV /",
+        group.value,
+        " /Kids [",
+        kids,
+        "] >>"
+      ])
+
+    {entries, objects, register_field(form, group.name, parent)}
   end
 
   defp annotation(%{name: name} = field, rect, objects, form, %{compress: compress} = doc) do
-    if MapSet.member?(form.names, name),
-      do: raise(ArgumentError, "duplicate form field #{inspect(name)}")
-
     {form, objects} = form_resources(form, field, doc, objects)
     [x, y, right, top] = rect
     {attrs, objects} = widget(field, right - x, top - y, form.font, objects, compress)
@@ -300,8 +356,7 @@ defmodule Scribex.Writer do
     ]
 
     {id, objects} = add_annotation(objects, "Widget", rect, dict, doc)
-    form = %{form | names: MapSet.put(form.names, name), ids: [id | form.ids]}
-    {id, objects, form}
+    {[{field, id}], objects, register_field(form, name, id)}
   end
 
   defp annotation(link, rect, objects, form, doc) do
@@ -326,7 +381,20 @@ defmodule Scribex.Writer do
         doc
       )
 
-    {id, objects, form}
+    {[{link, id}], objects, form}
+  end
+
+  defp register_field(form, name, id),
+    do: %{form | names: MapSet.put(form.names, name), ids: [id | form.ids]}
+
+  defp radio_appearances(objects, size, compress) do
+    center = size / 2
+    circle = fn radius -> Layout.ellipse_path(%{height: size}, center, center, radius, radius) end
+    ring = ["q 1 g 0.25 G ", Layout.number(size * 0.08), " w ", circle.(size * 0.46), "B Q\n"]
+    dot = ["q 0 g ", circle.(size * 0.25), "f Q\n"]
+    {off, objects} = appearance(objects, size, size, ring, [], compress)
+    {on, objects} = appearance(objects, size, size, [ring, dot], [], compress)
+    {off, on, objects}
   end
 
   defp form_resources(%{font: id} = form, _, _, objects) when not is_nil(id),
@@ -343,9 +411,23 @@ defmodule Scribex.Writer do
     {%{form | font: id}, objects}
   end
 
-  defp widget(%{type: :text} = field, w, h, font_id, objects, compress) do
+  defp variable_type(%{type: :select, choices: choices}) do
+    options = for choice <- choices, do: [text_string(choice), " "]
+    ["/FT /Ch /Ff 131072 /Opt [", options, "]"]
+  end
+
+  defp variable_type(%{multiline: true}), do: "/FT /Tx /Ff 4096"
+  defp variable_type(_), do: "/FT /Tx"
+
+  defp widget(%{lines: lines} = field, w, h, font_id, objects, compress) do
     da = ["/Helv ", Layout.number(field.size), " Tf 0 g"]
     value = text_string(field.value)
+    leading = field.size * 1.2
+    baseline = if field.multiline, do: h - 2 - field.size * 0.95, else: h / 2 - field.size * 0.35
+    visible = Enum.take(lines, max(1, floor((h - 4) / leading + 1.0e-8)))
+
+    runs =
+      Enum.map_intersperse(visible, " T* ", fn line -> ["<", Base.encode16(line), "> Tj"] end)
 
     commands = [
       frame(w, h),
@@ -355,17 +437,28 @@ defmodule Scribex.Writer do
       Layout.number(h - 4),
       " re W n BT ",
       da,
+      if(field.multiline, do: [" ", Layout.number(leading), " TL"], else: []),
       " 4 ",
-      Layout.number(h / 2 - field.size * 0.35),
-      " Td <",
-      Base.encode16(field.bytes),
-      "> Tj ET Q EMC\n"
+      Layout.number(baseline),
+      " Td ",
+      runs,
+      " ET Q EMC\n"
     ]
 
     {ap, objects} = appearance(objects, w, h, commands, field_resources(font_id), compress)
 
-    {["/FT /Tx /DA (", da, ") /V ", value, " /DV ", value, " /AP << /N ", ref(ap), " >>"],
-     objects}
+    {[
+       variable_type(field),
+       " /DA (",
+       da,
+       ") /V ",
+       value,
+       " /DV ",
+       value,
+       " /AP << /N ",
+       ref(ap),
+       " >>"
+     ], objects}
   end
 
   defp widget(%{type: :checkbox, checked: checked}, w, h, _, objects, compress) do

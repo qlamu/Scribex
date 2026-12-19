@@ -2,6 +2,134 @@ defmodule Scribex.InteractiveTest do
   use ExUnit.Case, async: true
   alias Scribex, as: PDF
 
+  test "multiline appearances wrap and clip without changing the editable value" do
+    doc = PDF.new(compress: false, size: {320, 240})
+
+    fields =
+      doc
+      |> PDF.text_field(10, 10, "requests",
+        width: 40,
+        height: 52,
+        size: 10,
+        multiline: true,
+        value: "Hello world\r\n\rOK\nhidden"
+      )
+      |> PDF.radio_group(10, 70, "visit", ["AM", "PM"], spacing: 26)
+      |> PDF.select_field(10, 132, "room", ["A (1)", "B"])
+
+    assert PDF.remaining_height(doc) == PDF.remaining_height(fields)
+    pdf = PDF.render(fields)
+    assert pdf == PDF.render(fields)
+    assert pdf =~ "/FT /Tx /Ff 4096"
+    assert pdf =~ "<48656C6C6F> Tj T* <776F726C64> Tj T* <> Tj T* <4F4B> Tj"
+    refute pdf =~ "<68696464656E> Tj"
+    value = :unicode.characters_to_binary("Hello world\n\nOK\nhidden", :utf8, :utf16)
+    assert pdf =~ "/V <FEFF#{Base.encode16(value)}>"
+    assert pdf =~ "/Rect [10 154 26 170]"
+    assert pdf =~ "/Rect [10 128 26 144]"
+    assert pdf =~ "/V /Off /DV /Off /Kids"
+    assert length(:binary.matches(pdf, "/AS /Off")) == 2
+    assert pdf =~ "/FT /Ch /Ff 131072 /Opt [<FEFF00410020002800310029> <FEFF0042>"
+    assert pdf =~ "<4120283129> Tj"
+    refute pdf =~ "/StructParent"
+  end
+
+  test "validates all options and choices, including unselected and clipped values" do
+    doc = PDF.new()
+
+    for opts <- [
+          [multiline: 1],
+          [multiline: true, value: "a\n\n\n\n\n🚀"],
+          [multiline: true, value: "a", width: 9]
+        ] do
+      assert_raise ArgumentError, fn -> PDF.text_field(doc, 0, 0, "lines", opts) end
+    end
+
+    for choices <- [
+          nil,
+          [],
+          ["a"],
+          ["x", "Off"],
+          ["a", "x /Bad"],
+          ["a", <<255>>],
+          [{"a", "A"}, {"a", "B"}],
+          [{"a", "A"}, {"b", "A"}],
+          ["a", {"b", " "}],
+          Enum.map(1..65, &to_string/1)
+        ] do
+      assert_raise ArgumentError, fn -> PDF.radio_group(doc, 0, 0, "r", choices) end
+    end
+
+    for opts <- [[value: "Off"], [spacing: 8], [size: nil], [label: false], [unknown: true]] do
+      assert_raise ArgumentError, fn -> PDF.radio_group(doc, 0, 0, "r", ["a", "b"], opts) end
+    end
+
+    for choices <- [
+          nil,
+          [],
+          ["a", ""],
+          ["É", "É"],
+          ["a", "b\nc"],
+          ["a", "🚀"],
+          ["a", <<255>>],
+          [String.duplicate("x", 1025)],
+          Enum.map(1..257, &to_string/1)
+        ] do
+      assert_raise ArgumentError, fn -> PDF.select_field(doc, 0, 0, "s", choices) end
+    end
+
+    for opts <- [[value: "other"], [width: 8], [multiline: true]] do
+      assert_raise ArgumentError, fn -> PDF.select_field(doc, 0, 0, "s", ["a"], opts) end
+    end
+
+    for profile <- [:a2b, :a3b] do
+      archive = PDF.new(pdfa: profile)
+
+      assert_raise ArgumentError, ~r/PDF\/A/, fn ->
+        PDF.radio_group(archive, 0, 0, "x", ["a", "b"])
+      end
+
+      assert_raise ArgumentError, ~r/PDF\/A/, fn ->
+        PDF.select_field(archive, 0, 0, "x", ["a"])
+      end
+    end
+  end
+
+  @tag :tmp_dir
+  test "radio groups move as a unit and share the field namespace across pages", %{tmp_dir: dir} do
+    opts = [size: {320, 240}, margin: 20, tagged: true]
+
+    draw = fn doc ->
+      doc
+      |> PDF.space(180)
+      |> PDF.flow_block(48, fn page, x, y ->
+        PDF.radio_group(page, x, y, "visit", ["AM", "PM"], value: "PM")
+      end)
+    end
+
+    pdf = PDF.new(opts) |> draw.() |> PDF.render()
+    assert pdf =~ "/Rect [20 204 36 220]"
+    assert pdf =~ "/Rect [20 180 36 196]"
+    assert length(:binary.matches(pdf, "/S /Form ")) == 2
+
+    build = fn doc ->
+      doc |> draw.() |> PDF.add_page() |> PDF.select_field(20, 20, "visit", ["a"])
+    end
+
+    path = Path.join(dir, "original.pdf")
+    File.write!(path, "original")
+
+    assert_raise ArgumentError, ~r/duplicate form field/, fn ->
+      PDF.render(build.(PDF.new(opts)))
+    end
+
+    assert_raise ArgumentError, ~r/duplicate form field/, fn ->
+      PDF.write_stream!(path, opts, build)
+    end
+
+    assert File.read!(path) == "original"
+  end
+
   test "interactive objects are optional, positioned, escaped and deterministic" do
     doc = PDF.new(compress: false, size: {320, 240}) |> PDF.space(12)
     plain = PDF.render(doc)

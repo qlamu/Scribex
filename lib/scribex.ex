@@ -207,7 +207,7 @@ defmodule Scribex do
 
   Set `pdfua: :ua1` to target PDF/UA-1 (PDF 1.7). This enables tagging
   and requires `:lang`, a nonblank `:title` and embedded TrueType fonts.
-  Use `:form_font` to select a registered font for editable text fields.
+  Use `:form_font` to select a registered font for text and select fields.
   Check the finished file and its reading order as described in
   [accessible forms](readme.html#accessible-forms-and-pdf-ua-1).
 
@@ -539,11 +539,16 @@ defmodule Scribex do
 
   @doc group: "Interactive documents"
   @doc """
-  Place a single-line AcroForm text field at the top-left point `{x, y}`.
+  Place an AcroForm text field at the top-left point `{x, y}`.
   Options are `:width` (180), `:height` (24), font `:size` (11),
   initial WinAnsi `:value` (empty) and tooltip `:label` (the field name).
   Long values are clipped to the field. Field names must be unique across
   all pages and cannot contain periods. Duplicate names fail when written.
+
+  Set `multiline: true` to accept line breaks and wrap text. The default
+  height then becomes 64 points. The printed appearance includes complete
+  lines that fit, spaced at 1.2 times the font size. The full value (up to
+  4,096 UTF-8 bytes) remains editable. CRLF and CR are normalized to LF.
 
   The default font is Helvetica. Set `:form_font` in `new/1` to use a
   registered TrueType face, required for text fields with `pdfua: :ua1`.
@@ -558,6 +563,49 @@ defmodule Scribex do
   """
   @spec text_field(t(), number(), number(), String.t(), keyword()) :: t()
   def text_field(doc, x, y, name, opts \\ []), do: Interactive.text_field(doc, x, y, name, opts)
+
+  @doc group: "Interactive documents"
+  @doc """
+  Place a single-choice dropdown. Pass 1 to 256 distinct nonblank WinAnsi
+  strings (up to 1,024 UTF-8 bytes each). The initial `:value` defaults to
+  the first choice. Options `:label`, `:size`, `:width` and `:height`, font
+  requirements and placement follow single-line `text_field/5`.
+
+      iex> doc = Scribex.new() |> Scribex.select_field(48, 80, "Floor", ["Ground", "First"])
+      iex> Scribex.render(doc) =~ "/FT /Ch"
+      true
+  """
+  @spec select_field(t(), number(), number(), String.t(), [String.t()], keyword()) :: t()
+  def select_field(doc, x, y, name, choices, opts \\ []),
+    do: Interactive.select_field(doc, x, y, name, choices, opts)
+
+  @doc group: "Interactive documents"
+  @doc """
+  Place 2 to 64 radio buttons in a vertical group with one field name.
+  Each choice is a value or a `{value, label}` pair. Use unique values of
+  1 to 127 ASCII letters, digits, underscores or hyphens, excluding `Off`.
+  Supply distinct nonblank option labels up to 1,024 UTF-8 bytes.
+
+  Supply a group `:label` and draw visible labels with `text/5`. Each
+  button's tooltip combines the group and option labels. Omit `:value`
+  for no initial selection. The first button starts at `{x, y}`. Buttons
+  have `:size` 16 by default and `:spacing` points between their tops
+  (default size plus 8, minimum size). Placement follows `text_field/5`.
+
+      iex> doc = Scribex.new() |> Scribex.radio_group(48, 80, "Visit", ["AM", "PM"], value: "AM")
+      iex> Scribex.render(doc) =~ "/AS /AM"
+      true
+  """
+  @spec radio_group(
+          t(),
+          number(),
+          number(),
+          String.t(),
+          [String.t() | {String.t(), String.t()}],
+          keyword()
+        ) :: t()
+  def radio_group(doc, x, y, name, choices, opts \\ []),
+    do: Interactive.radio_group(doc, x, y, name, choices, opts)
 
   @doc group: "Interactive documents"
   @doc """

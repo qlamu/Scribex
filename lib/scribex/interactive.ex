@@ -1,42 +1,145 @@
 defmodule Scribex.Interactive do
   @moduledoc false
-  alias Scribex.{Font, Tagging}
+  alias Scribex.{Font, Layout, Tagging}
 
   @max_bytes 32 * 1024 * 1024
 
   def text_field(doc, x, y, name, opts) do
-    opts = options!(opts, [:label, width: 180, height: 24, size: 11, value: ""])
+    opts = options!(opts, [:label, :height, width: 180, size: 11, value: "", multiline: false])
+    multiline = opts[:multiline]
+    unless is_boolean(multiline), do: raise(ArgumentError, "multiline must be boolean")
+    value = text!(opts[:value], "field value", 4096) |> String.normalize(:nfc)
+    value = if multiline, do: String.replace(value, ["\r\n", "\r"], "\n"), else: value
+    field = %{type: :text, value: value, multiline: multiline}
+    variable_field(doc, x, y, name, field, opts)
+  end
+
+  def select_field(doc, x, y, name, choices, opts) do
+    opts = options!(opts, [:label, :value, width: 180, height: 24, size: 11])
+    choices = choices!(choices, 1, 256, &choice!/1)
+    value = choice!(Keyword.get(opts, :value, hd(choices)))
+    unless value in choices, do: raise(ArgumentError, "select value must be one of the choices")
+
+    field = %{type: :select, value: value, choices: choices, multiline: false}
+    variable_field(doc, x, y, name, field, opts)
+  end
+
+  defp choice!(text) do
+    text = text!(text, "select choice", 1024) |> String.normalize(:nfc)
+    if String.trim(text) == "", do: raise(ArgumentError, "select choices must be nonblank")
+    text
+  end
+
+  defp variable_field(doc, x, y, name, field, opts) do
     size = points!(opts[:size], :size)
     width = points!(opts[:width], :width)
-    height = points!(opts[:height], :height)
+    height = points!(Keyword.get(opts, :height, if(field.multiline, do: 64, else: 24)), :height)
 
     if width <= 8 or height < size * 1.2 + 4,
-      do: raise(ArgumentError, "text field needs width > 8 and height >= 1.2 * size + 4")
+      do: raise(ArgumentError, "field needs width > 8 and height >= 1.2 * size + 4")
 
-    value = text!(opts[:value], "field value", 4096) |> String.normalize(:nfc)
-    bytes = field_bytes(doc, value)
-    field = %{type: :text, value: value, bytes: bytes, size: size}
+    if doc.pdfua == :ua1 and doc.form_font == :helvetica,
+      do:
+        raise(
+          ArgumentError,
+          "PDF/UA text and select fields require a registered TrueType :form_font"
+        )
+
+    face = Font.lookup!(doc, doc.form_font)
+    lines = field_lines(field, face, width, size)
+    field = Map.merge(field, %{lines: lines, size: size})
     annotate(doc, x, y, width, height, field!(doc, field, name, opts))
   end
 
-  defp field_bytes(%{pdfua: :ua1, form_font: :helvetica}, _),
-    do: raise(ArgumentError, "PDF/UA text fields require a registered TrueType :form_font")
+  defp field_lines(%{multiline: true, value: value}, face, width, size) do
+    value
+    |> String.split("\n")
+    |> Enum.flat_map(fn line ->
+      line |> field_glyphs(face) |> Layout.wrap_glyphs((width - 8) * 1000 / size)
+    end)
+    |> Enum.map(&encode_line(&1, face))
+  end
 
-  defp field_bytes(doc, value) do
-    # Keep the existing single-line WinAnsi input contract for both encodings.
-    glyphs = Font.glyphs(value, %{font: :helvetica, fallback: [], scale: 1})
+  defp field_lines(field, face, _, _) do
+    # Readers can later display any of the options using this font.
+    Enum.each(Map.get(field, :choices, []), fn choice ->
+      if choice != field.value, do: field_glyphs(choice, face)
+    end)
 
-    case Font.lookup!(doc, doc.form_font) do
+    [encode_line(field_glyphs(field.value, face), face)]
+  end
+
+  defp field_glyphs(value, face) do
+    style = %{font: :helvetica, fallback: [], scale: 1, spacing: 0, kerning: false}
+    glyphs = Font.glyphs(value, style)
+
+    case face do
       :helvetica ->
-        {bytes, _} = Font.encode(glyphs, :helvetica, %{})
-        bytes
+        glyphs
 
       %{field_encoding: encoding} ->
-        for {cp, _, _} <- glyphs, into: <<>> do
-          {cid, _, _} = Map.get(encoding, cp) || Font.missing!(cp)
-          <<cid::16>>
+        for {cp, _, _} <- glyphs do
+          {cid, _, width} = Map.get(encoding, cp) || Font.missing!(cp)
+          {cp, {style, cid, width}, width}
         end
     end
+  end
+
+  defp encode_line(glyphs, :helvetica), do: elem(Font.encode(glyphs, :helvetica, %{}), 0)
+  defp encode_line(glyphs, _), do: for({_, {_, cid, _}, _} <- glyphs, into: <<>>, do: <<cid::16>>)
+
+  def radio_group(doc, x, y, name, choices, opts) do
+    opts = options!(opts, [:label, :value, :spacing, size: 16])
+    size = points!(opts[:size], :size)
+    spacing = points!(Keyword.get(opts, :spacing, min(size + 8, 14_400)), :spacing)
+    if spacing < size, do: raise(ArgumentError, "radio spacing must be at least the button size")
+    choices = choices!(choices, 2, 64, &radio_choice!/1)
+    keys = Enum.map(choices, &elem(&1, 0))
+
+    if "Off" in keys or Enum.uniq(keys) != keys,
+      do: raise(ArgumentError, "radio values must be unique and cannot be Off")
+
+    if Enum.uniq_by(choices, &elem(&1, 1)) != choices,
+      do: raise(ArgumentError, "radio labels must be unique")
+
+    value = Keyword.get(opts, :value, "Off")
+
+    if Keyword.has_key?(opts, :value) and value not in keys,
+      do: raise(ArgumentError, "radio value must be one of the choices")
+
+    group = %{type: :radio, choices: choices, spacing: spacing, value: value}
+
+    annotate(
+      doc,
+      x,
+      y,
+      size,
+      size + (length(choices) - 1) * spacing,
+      field!(doc, group, name, opts)
+    )
+  end
+
+  defp radio_choice!({key, label}) do
+    label = text!(label, "radio label", 1024) |> String.normalize(:nfc)
+    if String.trim(label) == "", do: raise(ArgumentError, "radio labels must be nonblank")
+
+    unless is_binary(key) and byte_size(key) in 1..127 and
+             Regex.match?(~r/\A[A-Za-z0-9_-]+\z/, key),
+           do: raise(ArgumentError, "expected a simple ASCII radio value up to 127 bytes")
+
+    {key, label}
+  end
+
+  defp radio_choice!(key) when is_binary(key), do: radio_choice!({key, key})
+  defp radio_choice!(_), do: raise(ArgumentError, "expected a radio value or {value, label}")
+
+  defp choices!(choices, min, max, validate) do
+    unless is_list(choices) and length(choices) in min..max,
+      do: raise(ArgumentError, "expected a list of #{min} to #{max} choices")
+
+    choices = Enum.map(choices, validate)
+    if Enum.uniq(choices) != choices, do: raise(ArgumentError, "choices must be unique")
+    choices
   end
 
   def checkbox(doc, x, y, name, opts) do

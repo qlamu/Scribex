@@ -36,12 +36,28 @@ def check(path):
             order.append(ref)
 
     form = catalog["/AcroForm"]
-    assert fields == form["/Fields"]
+    roots = form["/Fields"]
+    group = roots[5].get_object()
+    assert fields == [*roots[:5], *group["/Kids"], roots[6]]
+    assert group["/TU"] == "Visit time" and group["/Ff"] == 49152
+    for ref, key in zip(group["/Kids"], ["/AM", "/PM"], strict=True):
+        widget = ref.get_object()
+        assert widget.raw_get("/Parent") == roots[5]
+        assert set(widget["/AP"]["/N"]) == {"/Off", key}
+        assert widget["/AS"] == (key if key == "/AM" else "/Off")
+    assert all(ref.get_object()["/F"] & 4 for ref in fields)
     assert [ref.get_object()["/TU"] for ref in fields] == [
-        "Full name", "Email a copy", "City", "Send by post"
+        "Full name", "Email a copy", "City", "Send by post", "Access requests",
+        "Visit time — Morning", "Visit time — Afternoon", "Reading room"
     ]
     assert form["/DR"]["/Font"]["/Helv"]["/ToUnicode"].get_data()
     assert reader.get_fields()["name"]["/V"] == "André"
+    access, room = roots[4].get_object(), roots[6].get_object()
+    assert access["/Ff"] == 4096 and access["/V"] == "Quiet seat\nNear the door"
+    assert room["/Ff"] == 131072 and room["/Opt"] == ["Main hall", "Café", "Quiet room"]
+    assert room["/V"] == "Café" and group["/V"] == "/AM"
+    for field in [access, group, room]:
+        assert field["/V"] == field["/DV"]
 
     visited = []
 
@@ -70,12 +86,14 @@ def check(path):
     doc, = root["/K"]
     assert list(walk(doc)) == [
         "/H1", "/Link", "/Link", "Request", "/H1", "/P", "/Link", "the booking form",
-        "/P", "Bring ID.", "/H2", "/P", "Full name", "Email a copy", "/P", "City", "Send by post"
+        "/P", "Bring ID.", "/H2", "/P", "Full name", "Email a copy", "/P", "City", "Send by post",
+        "Access requests", "Visit time — Morning", "Visit time — Afternoon", "Reading room"
     ]
     assert visited == order and not annotations and not parents
 
     writer = PdfWriter(clone_from=reader)
-    changes = {"name": "Morgan", "copy": "/Off", "City": "Lyon", "post": "/Yes"}
+    changes = {"name": "Morgan", "copy": "/Off", "City": "Lyon", "post": "/Yes",
+               "access": "Window seat\nGround floor", "visit": "/PM", "room": "Quiet room"}
     writer.update_page_form_field_values(None, changes, auto_regenerate=False)
     edited = Path(path).with_suffix(".filled.pdf")
     writer.write(edited)
@@ -84,11 +102,35 @@ def check(path):
     for ref in filled.root_object["/AcroForm"]["/Fields"]:
         widget = ref.get_object()
         assert widget["/V"] == changes[widget["/T"]]
+        if "/Kids" in widget:
+            assert [kid.get_object()["/AS"] for kid in widget["/Kids"]] == ["/Off", "/PM"]
+            continue
         appearance = widget["/AP"]["/N"]
         if widget["/FT"] == "/Btn":
             appearance = appearance[widget["/AS"]]
         assert appearance.get_data()
+    prints = [printed_controls(path, False), printed_controls(edited, True)]
+    assert all(a != b for a, b in zip(*prints))
     return [subprocess.check_output(["pdftoppm", "-r", "48", p]) for p in (path, edited)]
+
+
+def printed_controls(path, afternoon_selected):
+    # Render one point per pixel. Sample inside the borders on the controls-only page.
+    ppm = subprocess.check_output(["pdftoppm", "-r", "72", "-f", "4", "-singlefile", path])
+    _, size, _, pixels = ppm.split(b"\n", 3)
+    stride = int(size.split()[0]) * 3
+
+    def crop(x, y, w, h):
+        return b"".join(pixels[row * stride + x * 3:row * stride + (x + w) * 3]
+                        for row in range(y, y + h))
+
+    first, second = crop(51, 123, 174, 12), crop(51, 136, 174, 14)
+    morning, afternoon = crop(54, 206, 4, 4), crop(54, 230, 4, 4)
+    room = crop(51, 263, 174, 18)
+    assert all(min(text) < 100 for text in (first, second, room))
+    assert (min(morning) < 100) != afternoon_selected
+    assert (min(afternoon) < 100) == afternoon_selected
+    return first, second, morning, afternoon, room
 
 
 paths = sys.argv[1:]

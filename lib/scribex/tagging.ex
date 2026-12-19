@@ -64,6 +64,15 @@ defmodule Scribex.Tagging do
   def link_path(%{element: link}, parent), do: [link | parent || []]
   def link_path(_, parent), do: parent
 
+  def annotation(doc, %{type: :radio} = group) do
+    choices =
+      for {value, label} <- group.choices do
+        annotation(doc, %{value: value, label: group.label <> " — " <> label})
+      end
+
+    %{group | choices: choices}
+  end
+
   def annotation(%{tagged: false}, item), do: item
 
   def annotation(_, %{type: :note} = note),

@@ -844,7 +844,7 @@ With `tagged: true`, both writers put links, notes and form controls in the stru
 
 Draw a visible label and supply the same wording in `:label`. Scribex writes the field tooltip and the Form element's alternative text. Tagged fields use the field name when the label is missing or blank. Link descriptions use the span text with whitespace collapsed, falling back to the destination for blank spans and spans over 8,192 bytes.
 
-Use `pdfua: :ua1` in `new/1` or `write_stream!/3` to target PDF/UA-1. This option enables tagging, writes PDF 1.7 with identification and title in XMP, and asks viewers to display the document title.
+Use `pdfua: :ua1` in `new/1`, `write_stream!/3` or `stream_to/4` to target PDF/UA-1. This option enables tagging, writes PDF 1.7 with identification and title in XMP, and asks viewers to display the document title.
 
 ```elixir
 alias Scribex, as: PDF
@@ -856,13 +856,23 @@ PDF.write_stream!("registration.pdf", opts, fn doc ->
   |> PDF.register_font(:body, File.read!("examples/DejaVuSans-subset.ttf"))
   |> PDF.text(48, 64, "Full name", font: :body)
   |> PDF.text_field(48, 72, "name", label: "Full name")
-  |> PDF.checkbox(48, 116, "copy", label: "Email a copy")
-  |> PDF.text(72, 128, "Email a copy", font: :body)
+  |> PDF.text(48, 120, "Access requests", font: :body)
+  |> PDF.text_field(48, 128, "requests", label: "Access requests", multiline: true)
+  |> PDF.text(48, 216, "Visit time", font: :body)
+  |> PDF.radio_group(48, 224, "visit", [{"AM", "Morning"}, {"PM", "Afternoon"}],
+    label: "Visit time", value: "AM")
+  |> PDF.text(72, 236, "Morning", font: :body)
+  |> PDF.text(72, 260, "Afternoon", font: :body)
+  |> PDF.text(48, 288, "Reading room", font: :body)
+  |> PDF.select_field(48, 296, "room", ["Main hall", "Quiet room"], label: "Reading room")
+  |> PDF.checkbox(48, 340, "copy", label: "Email a copy")
+  |> PDF.text(72, 352, "Email a copy", font: :body)
 end)
 ```
 
 - Supply a nonblank `:title`, a document `:lang` and XML-compatible metadata. Explicitly blank field labels, `tagged: false` and combining the PDF/UA and PDF/A profiles are rejected.
-- Use registered TrueType fonts for all text, including headings, table labels, page numbers and generated contents. Set `:form_font` to a registered key before adding text fields. Both writers embed a separate shared font for editing, including the face's available WinAnsi characters. Initial values must use those characters. Check the font covers likely responses.
+- Use registered TrueType fonts for all text, including headings, table labels, page numbers and generated contents. Set `:form_font` to a registered key before adding text fields or dropdowns. Both writers embed a separate shared font for editing, including the face's available WinAnsi characters. Initial values and every dropdown option must use those characters. Check the font covers likely responses.
+- Give each radio group a label and each button a distinct option label. Scribex combines them in the button's tooltip and Form alternative text, for example “Visit time — Morning”. Keep the next control below the last button. PDF.js can skip a control beside the group when tabbing from a later button.
 - Review headings, table headers, descriptions, contrast and reading order yourself. Start headings at `:h1` and avoid skipping levels. Validate the final PDF after editing. Scribex cannot guarantee conformance for arbitrary content or viewer changes.
 
 Try the reading room pass from the repository root. The library hours URL is a placeholder. The reader suite also runs [veraPDF](https://software.verapdf.org/) on both writers' samples when it is on your path.
@@ -875,15 +885,32 @@ verapdf -f ua1 tmp/ua/pass.pdf
 mix test --include reader test/pdfua_test.exs
 ```
 
-For an optional keyboard and simulated screen-reader check, use Chrome, Node.js 22 or later, the website's PDF.js and Playwright packages, and Guidepup's virtual screen reader.
+For an optional keyboard and simulated screen-reader check, use Chrome, Node.js 22 or later, the website's PDF.js and Playwright packages, and Guidepup's virtual screen reader. The script opens the local pass, edits it by keyboard, then saves and reopens it in memory. Run without arguments for Chrome only.
 
 ```sh
 npm ci --prefix website/wasm
 npm install --prefix tmp/ua --ignore-scripts @guidepup/virtual-screen-reader@0.33.0
-node test/check_accessibility.mjs
+node website/wasm/node_modules/playwright-core/cli.js install firefox webkit
+node test/check_accessibility.mjs chromium firefox webkit
+mix run examples/accessible.exs tmp/ua/pass.pdf --stream
+node test/check_accessibility.mjs chromium firefox webkit
 ```
 
-Test with your target screen reader and PDF viewer as well. Read from the title through the visit instructions. Tab through Full name, Email address, the renewal checkbox, the storage note and the library hours link. Check that the labels and current values are announced, Space toggles the checkbox and Shift+Tab returns to the previous control. PDF.js 6.5.438 exposes the checkbox label on the surrounding region, so a reader that skips this region may omit the label.
+For Safari on macOS, the native WebDriver check requires Safari's **Allow remote automation** setting and keyboard navigation through links with Tab. Playwright's WebKit is a separate check.
+
+```sh
+npm install --prefix tmp/ua --ignore-scripts selenium-webdriver@4.35.0
+node test/check_accessibility.mjs safari
+```
+
+Test with people using the target screen reader and PDF viewer as well. Ask them to read from the title through the visit instructions and complete these steps.
+
+1. Tab through Full name and Email address. Type two lines into Access requests.
+2. Use arrow keys to change Visit time from Morning to Afternoon. Confirm both the group name and selected option are announced.
+3. Choose Quiet room in Reading room. Toggle the reminder with Space. Tab to the storage note and library hours link, then return with Shift+Tab.
+4. Save and reopen the pass. Check that the reader announces the saved values and that print preview shows both lines, one selected radio button, the room and the check mark.
+
+Record the reader, viewer and operating system versions with any missing labels or unexpected focus changes. PDF.js 6.5.438 puts some labels on the surrounding region, including radio buttons, dropdowns and checkboxes. A reader that skips this region may omit the label.
 
 ## Interactive documents
 
@@ -907,7 +934,10 @@ PDF.write!("registration.pdf", doc)
 Fields and sticky notes use the top-left corner in points and leave the cursor in place. To reserve room and move them with a section, use `flow_block/3` and its supplied coordinates. Place them outside transforms, clips, reusable components and repeating headers or footers.
 
 - **Field names** must be unique across the document, nonblank and free of periods. Duplicate names raise when the page is written. Use UTF-8 names up to 255 bytes and labels up to 1,024 bytes.
-- **Text fields** default to 180 × 24 points with 11-point Helvetica. Set `:width`, `:height` and `:size` to change them. Width must exceed 8 points and height must be at least `1.2 * size + 4`. The initial `:value` is a single line of up to 4,096 UTF-8 bytes representable in WinAnsi. Long values are clipped to the box.
+- **Text fields** default to 180 × 24 points with 11-point Helvetica. Set `:width`, `:height` and `:size` to change them. Width must exceed 8 points and height must be at least `1.2 * size + 4`. The initial `:value` accepts up to 4,096 UTF-8 bytes representable in WinAnsi. Single-line fields clip long values.
+- **Multiline text** uses `text_field/5` with `multiline: true` and defaults to 64 points high. CR and CRLF become LF. The printed appearance wraps at the inner width (width minus 8 points), which must fit each glyph. It shows as many complete lines as fit at 1.2 times the font size. The full value remains editable.
+- **Radio groups** use `radio_group/6` with 2–64 choices. Supply strings or `{value, label}` pairs. Values must be distinct, with 1–127 ASCII letters, digits, underscores or hyphens. `Off` is reserved. Supply a matching `:value` or omit it to start unselected. Buttons are stacked vertically, with `:size` 16 and `:spacing` 24 by default. Spacing measures from top to top and must be at least the button size. Reserve `size + (count - 1) * spacing` points in a flow block.
+- **Dropdowns** use `select_field/6` with 1–256 distinct, nonblank, single-line WinAnsi strings of up to 1,024 UTF-8 bytes each. The initial `:value` defaults to the first option. Readers can select one listed value. Sizing and clipping follow single-line text fields.
 - **Checkboxes** default to 16 points square and unchecked. Set `:size` to change the side length. The checked and unchecked PDF values are `/Yes` and `/Off`. Both writers include printable appearances for text fields and both checkbox states.
 - **Notes** open from a reader-provided icon. Use up to 8,192 UTF-8 bytes for the message and 1,024 for the optional `:title`. Fields and notes reject NUL. Coordinates are limited to ±1,000,000 points and dimensions and font sizes to 1–14,400 points.
 - **Attachments** take file contents as a binary. Use a unique filename of 1–255 ASCII bytes. Start with a letter, digit, hyphen or underscore. Interior spaces and periods are also allowed. The optional `:mime_type` defaults to `application/octet-stream` and accepts a type/subtype without parameters. Both writers retain the files until finalization, with a limit of 256 files and 32 MiB total. Embed only trusted content.
