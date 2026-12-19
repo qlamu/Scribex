@@ -782,25 +782,7 @@ defmodule Scribex.Writer do
 
     try do
       try do
-        write_bytes!(io, header(doc), temp)
-
-        output = %{
-          io: io,
-          path: temp,
-          digest: PDFA.digest(doc.pdfa),
-          form: @empty_form,
-          next: first_object(doc),
-          offset: byte_size(header(doc))
-        }
-
-        case build.(%{doc | output: output}) do
-          %Scribex{output: %{io: ^io}} = built ->
-            {built, contents, navigation} = Navigation.prepare(built)
-            finish_stream(flush_page(built), contents, navigation)
-
-          _ ->
-            raise ArgumentError, "stream builder must return the supplied document pipeline"
-        end
+        {:ok, _} = stream_to(io, &write_bytes!(&1, &2, temp), doc, build)
       after
         case File.close(io) do
           :ok -> :ok
@@ -814,19 +796,73 @@ defmodule Scribex.Writer do
     end
   end
 
-  def flush_page(%{output: out} = doc) do
-    case :file.position(out.io, :cur) do
-      {:ok, offset} when offset == out.offset -> :ok
-      {:ok, _} -> raise ArgumentError, "stream builder reused a document from a completed page"
-      {:error, reason} -> raise File.Error, reason: reason, action: "get position", path: out.path
-    end
+  # Only the builder process can advance this stream. Keep the current offset
+  # and sink outside the immutable document so old copies cannot replay writes
+  # or retain previous sink states. Nested builds each have their own key.
+  def stream_to(state, chunk, doc, build) do
+    key = make_ref()
+    header = header(doc)
 
+    output = %{
+      key: key,
+      digest: PDFA.digest(doc.pdfa),
+      form: @empty_form,
+      next: first_object(doc),
+      offset: byte_size(header)
+    }
+
+    try do
+      state = emit!(key, chunk, state, header)
+      Process.put(key, {output.offset, chunk, state})
+
+      case build.(%{doc | output: output}) do
+        %Scribex{output: %{key: ^key}} = built ->
+          {built, contents, navigation} = Navigation.prepare(built)
+          finish_stream(flush_page(built), contents, navigation)
+
+        _ ->
+          raise ArgumentError, "stream builder must return the supplied document pipeline"
+      end
+    catch
+      {^key, reason, state} -> {:error, reason, state}
+    after
+      Process.delete(key)
+    end
+  end
+
+  defp take_sink!(%{key: key, offset: offset}) do
+    case Process.get(key) do
+      {^offset, chunk, state} ->
+        # Invalidate the document before calling application code.
+        Process.delete(key)
+        {chunk, state}
+
+      nil ->
+        raise ArgumentError,
+              "use the streaming document inside its builder in the calling process"
+
+      _ ->
+        raise ArgumentError, "stream builder reused a document from a completed page"
+    end
+  end
+
+  defp emit!(key, chunk, state, bytes) do
+    case chunk.(state, bytes) do
+      {:ok, updated} -> updated
+      {:error, reason} -> throw({key, reason, state})
+      _ -> raise ArgumentError, "chunk callback must return {:ok, state} or {:error, reason}"
+    end
+  end
+
+  def flush_page(%{output: out} = doc) do
+    {chunk, state} = take_sink!(out)
     {commands, tags} = page_commands(doc, hd(doc.layouts), doc.ops)
     {content_id, objects} = add({out.next, []}, stream(commands, doc.compress))
 
     {annots, owners, {next, reversed}, form} = annotations(doc.links, objects, out.form, doc)
     {body, offsets, offset} = pack(Enum.reverse(reversed), out.next, out.offset)
-    write_bytes!(out.io, body, out.path)
+    updated = emit!(out.key, chunk, state, body)
+    Process.put(out.key, {offset, chunk, updated})
     page = {content_id, annots, offsets, tags, owners}
 
     %{
@@ -888,12 +924,13 @@ defmodule Scribex.Writer do
     {roots, {_next, reversed}} = roots(doc, kids, resources, navigation, out.form, objects)
     offsets = Enum.flat_map(pages, &elem(&1, 2))
     tail = serialize_tail(roots, Enum.reverse(reversed), offsets, out.offset, out.digest)
-    write_bytes!(out.io, tail, out.path)
+    {chunk, state} = take_sink!(out)
+    {:ok, emit!(out.key, chunk, state, tail)}
   end
 
   defp write_bytes!(io, bytes, path) do
     case :file.write(io, bytes) do
-      :ok -> :ok
+      :ok -> {:ok, io}
       {:error, reason} -> raise File.Error, reason: reason, action: "write", path: path
     end
   end

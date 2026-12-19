@@ -1,4 +1,4 @@
-"""Measure both writers in separate VMs on Linux or macOS. Run from the repo root."""
+"""Measure each output mode in separate VMs on Linux or macOS. Run from the repo root."""
 
 import argparse
 import csv
@@ -43,7 +43,7 @@ def main():
     directory = Path("tmp/bench")
     directory.mkdir(parents=True, exist_ok=True)
     subprocess.run(["mix", "compile", "--warnings-as-errors"], check=True)
-    results = [measure(mode, args.rows, directory) for mode in ("buffered", "stream")]
+    results = [measure(mode, args.rows, directory) for mode in ("buffered", "stream", "direct")]
 
     with (directory / "results.csv").open("w", newline="") as output:
         writer = csv.DictWriter(output, fieldnames=results[0].keys())

@@ -18,7 +18,8 @@ defmodule Scribex do
 
   Use `render/1` for a binary, `to_iodata/1` to avoid flattening the output,
   or `write!/2` to save a buffered document. For a large report,
-  `write_stream!/3` writes completed pages as the builder runs.
+  `write_stream!/3` writes completed pages to a temporary file and `stream_to/4`
+  sends them directly to a callback. See also `Scribex.Multipart` for object storage.
 
   Both writers produce unencrypted, unsigned files. See
   [document security](readme.html#document-security) before distributing sensitive reports.
@@ -1160,7 +1161,8 @@ defmodule Scribex do
   def to_iodata(%__MODULE__{output: nil} = doc), do: Writer.document(doc)
 
   def to_iodata(%__MODULE__{}),
-    do: raise(ArgumentError, "streaming documents are finalized by write_stream!/3")
+    do:
+      raise(ArgumentError, "streaming documents are finalized by write_stream!/3 or stream_to/4")
 
   def to_iodata(text) when is_binary(text) do
     # Keep the original text API's 75 columns, 50 lines and baseline at 785 pt.
@@ -1198,4 +1200,42 @@ defmodule Scribex do
   @spec write_stream!(Path.t(), keyword(), (t() -> t())) :: :ok
   def write_stream!(path, opts \\ [], build) when is_function(build, 1),
     do: Writer.write_stream!(path, new(opts), build)
+
+  @doc group: "Output"
+  @doc """
+  Send PDF iodata to a synchronous callback as the document is built.
+
+  Accepts the same options as `new/1`. The callback receives the current state
+  and a chunk of iodata, starting with the PDF header before `build` runs.
+  Return `{:ok, updated_state}` to continue or `{:error, reason}` to stop.
+  On failure the result includes the last successful state. Exceptions from
+  either callback or finalization propagate.
+
+  Both callbacks run in the calling process. Each write finishes before the
+  writer continues. Return one document pipeline from `build` and always use
+  the document returned after a page break. Chunk sizes vary. Shared resources,
+  page totals and the cross-reference table are sent during finalization.
+
+  Pass a chunked Plug connection and `&Plug.Conn.chunk/2` for a download.
+  Bytes already sent cannot be recalled. Use `write_stream!/3` to preserve an
+  existing file on failure.
+
+      iex> count = fn n, data -> {:ok, n + IO.iodata_length(data)} end
+      iex> {:ok, bytes} = Scribex.stream_to(0, count, fn doc ->
+      ...>   doc |> Scribex.paragraph("One") |> Scribex.add_page() |> Scribex.paragraph("Two")
+      ...> end)
+      iex> bytes > 0
+      true
+  """
+  @spec stream_to(
+          state,
+          (state, iodata() -> {:ok, state} | {:error, term()}),
+          keyword(),
+          (t() -> t())
+        ) ::
+          {:ok, state} | {:error, term(), state}
+        when state: term()
+  def stream_to(state, chunk, opts \\ [], build)
+      when is_function(chunk, 2) and is_function(build, 1),
+      do: Writer.stream_to(state, chunk, new(opts), build)
 end

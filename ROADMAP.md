@@ -4,39 +4,18 @@ Scribex should make a one-page invoice easy to write and a large report
 practical to stream. Keep the 1.x API stable, consume row sources once and
 generate PDFs in pure Elixir with zero runtime dependencies.
 
-**Direct streaming is the next proposed feature.** Once a client has
-received the first bytes, a corrupt image on a later page can leave it
-with an incomplete PDF. The [writer tests](test/writer_matrix_test.exs)
-now cover failures across page boundaries and compare successful reports
-from both existing writers. Reuse those cases for direct streaming.
+Direct streaming is available on the development branch. See the
+[Phoenix action](README.md#stream-a-download-while-building-it) and
+[multipart upload example](README.md#multipart-uploads-to-object-storage).
+The synchronous callback keeps the builder in the calling process and
+lets the client pause generation at each page.
 
-These are proposals, with no release dates or version numbers assigned.
+The proposals below have no release dates or version numbers assigned.
 See the [changelog](CHANGELOG.md) for what shipped through 1.14.0, the
 [gallery](https://qlamu.github.io/Scribex/#examples) and [cookbook](COOKBOOK.md)
 for working examples, and [AGENTS.md](AGENTS.md) for verification guidelines.
 
 ## Next
-
-### Stream directly to Phoenix and object storage
-
-The [Phoenix example](README.md#serving-pdfs-with-phoenix) serves a finished
-file. For large downloads, prototype a synchronous callback that accepts
-iodata and returns updated state, such as a Plug connection. This fits the
-[writer's page flushes](lib/scribex/writer.ex) and lets a slow client pause
-generation. Compare a lazy `Enumerable` against the same tests before
-settling on a public API.
-
-- Send page data before consuming the last row. Stop on disconnect or sink
-  failure, release the row source and avoid queuing completed pages.
-  For object storage, test completing and aborting a multipart upload.
-- Preserve the check against reusing an old document after a flush without
-  relying on file position. Test page totals, forward links, tagged content
-  and a failure during finalization. Validate the reassembled PDF.
-- Provide a `Plug.Conn.chunk/2` example and document partial responses.
-  Bytes already sent cannot be recalled. Keep [`write_stream!/3`](README.md#large-reports)
-  for callers who need the destination preserved on failure.
-
-## After direct streaming
 
 ### Archival invoices
 

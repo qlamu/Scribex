@@ -19,9 +19,24 @@ opts = [page_numbers: [format: "Page {page} of {total}"]]
 {micros, :ok} =
   :timer.tc(fn ->
     case mode do
-      "buffered" -> Scribex.write!(path, build.(Scribex.new(opts)))
-      "stream" -> Scribex.write_stream!(path, opts, build)
-      _ -> raise ArgumentError, "mode must be buffered or stream"
+      "buffered" ->
+        Scribex.write!(path, build.(Scribex.new(opts)))
+
+      "stream" ->
+        Scribex.write_stream!(path, opts, build)
+
+      "direct" ->
+        File.open!(path, [:write, :raw, :binary], fn io ->
+          chunk = fn io, data ->
+            with :ok <- :file.write(io, data), do: {:ok, io}
+          end
+
+          {:ok, ^io} = Scribex.stream_to(io, chunk, opts, build)
+          :ok
+        end)
+
+      _ ->
+        raise ArgumentError, "mode must be buffered, stream or direct"
     end
   end)
 

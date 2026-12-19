@@ -12,7 +12,7 @@ Generate PDFs directly in Elixir. The default format is PDF 1.4. Scribex uses El
 - [Themes and typography presets](#themes-and-typography-presets) · [Fonts and Unicode](#fonts-and-unicode) · [Inline paragraph styles](#inline-paragraph-styles)
 - [Layout and graphics](#layout-and-graphics) · [Containers, rows and grids](#containers-rows-and-grids) · [Multi-column layout](#multi-column-layout) · [Layout debugging](#layout-debugging)
 - [Images](#fitting-and-cropping-images) · [SVG logos and icons](#svg-logos-and-icons) · [Native vector charts](#native-vector-charts) · [Vector Code 128 barcodes](#vector-code-128-barcodes) · [Vector QR Codes](#vector-qr-codes)
-- [Sizing and styling tables](#sizing-and-styling-tables) · [Advanced tables](#advanced-tables) · [Large reports](#large-reports)
+- [Sizing and styling tables](#sizing-and-styling-tables) · [Advanced tables](#advanced-tables) · [Large reports](#large-reports) · [Direct streaming](#direct-streaming) · [Object storage](#multipart-uploads-to-object-storage)
 - [Page sizes, margins and orientation](#page-sizes-margins-and-orientation) · [Headers and footers](#repeating-page-headers-and-footers) · [Page numbering](#page-numbering) · [Internal links, bookmarks and contents](#internal-links-bookmarks-and-contents)
 - [Document security](#document-security) · [Archival PDFs](#archival-pdfs) · [Tagged PDFs](#tagged-pdfs) · [Accessible forms and PDF/UA-1](#accessible-forms) · [Interactive documents](#interactive-documents)
 - [Run the example and tests](#run-the-example-and-tests) · [Local documentation and packaging](#local-documentation-and-packaging) · [License](#license)
@@ -131,6 +131,34 @@ get "/reports/download", ReportController, :download
 ```
 
 Browsers with a PDF viewer can open the preview inline. For private reports, authorize access before sending the file and choose its path on the server.
+
+### Stream a download while building it
+
+On the development branch, `Scribex.stream_to/4` sends iodata directly to [`Plug.Conn.chunk/2`](https://hexdocs.pm/plug/Plug.Conn.html#chunk/2). Add this action to the controller above and route `get "/reports/shipments", ReportController, :shipments` to it.
+
+```elixir
+def shipments(conn, _params) do
+  conn =
+    conn
+    |> Plug.Conn.put_resp_content_type("application/pdf", nil)
+    |> Plug.Conn.put_resp_header("content-disposition", ~s(attachment; filename="shipments.pdf"))
+    |> Plug.Conn.send_chunked(200)
+
+  rows = Stream.map(1..10_000, fn n -> ["EXP-#{n}", rem(n, 17) + 1] end)
+
+  result =
+    Scribex.stream_to(conn, &Plug.Conn.chunk/2, [page_numbers: true], fn doc ->
+      Scribex.table(doc, [{"Shipment", 200}, {"Units", 80, :right}], rows)
+    end)
+
+  case result do
+    {:ok, conn} -> conn
+    {:error, _reason, last_conn} -> Plug.Conn.halt(last_conn)
+  end
+end
+```
+
+**A response can be partial.** Authorize the request and check known inputs before `send_chunked/2` commits the status. A disconnect stops generation when the adapter reports it. An invalid image, missing destination or font embedding error can still raise after earlier pages have gone out. Log failures through your application’s error handling. You cannot replace the response with an error page or recall sent bytes. For all-or-nothing generation, use `write_stream!/3` followed by `send_download/3`.
 
 ## Themes and typography presets
 
@@ -870,9 +898,68 @@ PDF.write_stream!("shipments.pdf", [page_numbers: true], fn doc ->
 end)
 ```
 
-From the repository root on Linux or macOS, run `python3 bench/compare.py 10000` to benchmark the same table in two fresh VMs. The script compiles first and writes both PDFs and `results.csv` under `tmp/bench/`. Elapsed time and rows per second cover building and writing the document. Peak resident memory includes the entire VM, including startup. The CSV records memory and PDF size in bytes.
+### Direct streaming
 
-CI adds the table to each job summary and saves the CSV as a benchmark artifact. Compare runs with the same row count, hardware and Elixir/OTP versions. Timing and memory vary between runs. To run one writer separately, use `mix run bench/large_table.exs buffered /tmp/report.pdf 10000` or replace `buffered` with `stream`.
+`Scribex.stream_to(state, chunk, opts, build)` accepts the same document options and builder as `write_stream!/3`. It calls `chunk.(state, iodata)` synchronously for the header, completed pages and final objects. Return `{:ok, updated_state}` to continue or `{:error, reason}` to stop. The result is `{:ok, final_state}` or `{:error, reason, last_successful_state}`. Exceptions propagate. See the [Phoenix action](#stream-a-download-while-building-it).
+
+The builder and callback share the calling process. A blocked write pauses row consumption without a queue of completed pages. Use a single pipeline and return the latest document. The memory considerations above still apply, especially during finalization. Chunks can vary widely in size, and the final one includes resources, the page tree and the cross-reference table. Avoid saving chunks in the callback state.
+
+### Multipart uploads to object storage
+
+`Scribex.Multipart.upload/3` groups those bytes into parts of 8 MiB by default. It uploads one binary at a time and passes ordered part numbers and receipts to the completion callback. Choose `:part_size` in bytes to fit the [provider’s limits](https://docs.aws.amazon.com/AmazonS3/latest/userguide/qfacts.html). The final part may be shorter. Run `mix run examples/multipart.exs shipments.pdf` to try the full upload lifecycle with a local directory standing in for storage.
+
+For S3, this example assumes your application already has a configured [ExAws S3 client](https://hexdocs.pm/ex_aws_s3/ExAws.S3.html) with XML parsing enabled. Keep the client and credentials in the application.
+
+```elixir
+defmodule MyApp.Shipments do
+  alias ExAws.S3
+
+  def upload(bucket, key, rows) do
+    storage = [
+      start: fn ->
+        request = S3.initiate_multipart_upload(bucket, key, content_type: "application/pdf")
+        case ExAws.request(request) do
+          {:ok, %{body: %{upload_id: id}}} when is_binary(id) and id != "" -> {:ok, id}
+          {:ok, _} -> {:error, :missing_upload_id}
+          {:error, _} = error -> error
+        end
+      end,
+      upload_part: fn id, number, bytes ->
+        request = S3.upload_part(bucket, key, id, number, bytes)
+
+        with {:ok, response} <- ExAws.request(request) do
+          case Enum.find(response.headers, fn {name, _} -> String.downcase(name) == "etag" end) do
+            {_, tag} -> {:ok, tag}
+            nil -> {:error, :missing_etag}
+          end
+        end
+      end,
+      complete: fn id, parts ->
+        case ExAws.request(S3.complete_multipart_upload(bucket, key, id, parts)) do
+          {:ok, %{body: %{etag: tag}}} when is_binary(tag) and tag != "" -> {:ok, tag}
+          {:ok, _} -> {:error, :missing_object_etag}
+          {:error, _} = error -> error
+        end
+      end,
+      abort: fn id ->
+        with {:ok, _} <- ExAws.request(S3.abort_multipart_upload(bucket, key, id)), do: :ok
+      end
+    ]
+
+    Scribex.Multipart.upload(storage, [page_numbers: true], fn doc ->
+      Scribex.table(doc, [{"Shipment", 200}, {"Units", 80, :right}], rows)
+    end)
+  end
+end
+```
+
+The upload returns the completion result. Once started, a failed part, builder, PDF finalization or completion triggers an abort attempt. Handle `{:error, reason}`, including `{:error, {:abort_failed, reason, abort_reason}}`. Exceptions propagate after best-effort cleanup. Configure a lifecycle rule for incomplete uploads in case the process dies or storage is unavailable.
+
+### Benchmarks
+
+From the repository root on Linux or macOS, run `python3 bench/compare.py 10000` to benchmark the same table in a fresh VM for each output mode. The script compiles first and writes buffered, file-streamed and direct PDFs plus `results.csv` under `tmp/bench/`. Elapsed time and rows per second cover building and writing the document. Peak resident memory includes the entire VM, including startup. The CSV records memory and PDF size in bytes.
+
+CI adds the table to each job summary and saves the CSV as a benchmark artifact. Compare runs with the same row count, hardware and Elixir/OTP versions. Timing and memory vary between runs. To run one writer separately, use `mix run bench/large_table.exs buffered /tmp/report.pdf 10000` or replace `buffered` with `stream` or `direct`. The direct benchmark sends chunks to a raw file handle to exclude network latency.
 
 ## Vector Code 128 barcodes
 
@@ -983,11 +1070,11 @@ Run `mix run examples/page_layouts.exs /tmp/print-run.pdf` for a portrait cover 
 
 CI also runs `mix test --include reader` with Python 3, `pypdf`, `pikepdf`, Pillow and Poppler’s `pdfinfo` and `pdftoppm` installed. This checks text extraction, page totals and PNG transparency, and compares rendered pages with full and subset fonts from both writers. The multilingual tests compare shaped pages against hand-ordered visual references. The tagging tests follow structure references in both directions and compare rendered pages against untagged output.
 
-Run `mix test --include reader test/writer_matrix_test.exs` to compare both writers across ordinary and tagged PDFs, PDF/A-2b with and without tags, and PDF/UA-1. The reports exercise basic and OpenType shaping, automatic and explicit page breaks, and page totals. With `verapdf` on your path, the same test validates every archival and accessible report against its requested profile.
+Run `mix test --include reader test/writer_matrix_test.exs` to compare buffered, file-streamed and direct output across ordinary and tagged PDFs, PDF/A-2b with and without tags, and PDF/UA-1. The reports exercise basic and OpenType shaping, automatic and explicit page breaks, and page totals. With `verapdf` on your path, the same test validates every archival and accessible report against its requested profile.
 
 Run `mix test --include reader test/visual_test.exs` to compare both writers against the reviewed pages in `test/fixtures/visual/`. The report uses an embedded font and covers a chart, alternating row fills, a repeated table header and a final total. The check allows small rasterizer differences. On failure, inspect the rendered PNGs and amplified differences under `tmp/Scribex.VisualTest/` or in the CI visual artifact. For an intentional layout change, review both writers, copy the approved `buffered-1.png` and `buffered-2.png` over `report-1.png` and `report-2.png` in the fixture directory, then rerun the test.
 
-After running both 10,000-row benchmarks, CI checks generated PDFs with `python3 test/check_pdfs.py tmp`. This uses the test-only Python package `pikepdf` to run libqpdf syntax checks with recovery disabled. You can also pass individual PDF paths.
+After running the 10,000-row benchmarks, CI checks generated PDFs with `python3 test/check_pdfs.py tmp`. This uses the test-only Python package `pikepdf` to run libqpdf syntax checks with recovery disabled. You can also pass individual PDF paths.
 
 ## Local documentation and packaging
 

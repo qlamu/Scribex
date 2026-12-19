@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Added `Scribex.stream_to/4` for direct, synchronous delivery to a chunked
+  Phoenix response or another iodata callback. A failed write stops generation
+  and returns the reason and last successful state.
+- Added `Scribex.Multipart.upload/3` for object storage. Supply callbacks to
+  start, upload parts, complete and abort through your application’s client.
 - Invalid TrueType table lengths, metric counts and glyph offsets now raise
   `ArgumentError` with font-specific messages. Registration catches malformed
   tables earlier. Subsetting still checks individual glyph offsets at write time.

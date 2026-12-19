@@ -24,7 +24,7 @@ unless metadata =~ ~r/\{<<"requirements">>,\s*\[\]\}\./,
 :ok = :erl_tar.extract({:binary, contents}, [:compressed, cwd: String.to_charlist(dir)])
 
 examples =
-  ~w(dispatch page_layouts invoice resume journal certificate pass financial_report report images svg charts forms multilingual tagged debug advanced_tables shaping archive accessible)
+  ~w(dispatch page_layouts invoice resume journal certificate pass financial_report report images svg charts forms multilingual tagged debug advanced_tables shaping archive accessible multipart)
 
 scripts = Enum.map(examples, &"examples/#{&1}.exs")
 

@@ -43,7 +43,7 @@ directory = Path(sys.argv[1])
 pixels = {}
 profiles = {"2b": [], "ua1": []}
 reports = sorted(directory.glob("*.pdf"))
-assert len(reports) == 40, reports
+assert len(reports) == 60, reports
 for path in reports:
     profile, shaping, _, _ = path.stem.split("-")
     rendered = check(path, profile)

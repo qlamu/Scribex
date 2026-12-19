@@ -51,6 +51,12 @@ defmodule Scribex.WriterMatrixTest do
       build = &report(&1, shaping, break)
       PDF.write!(base <> "-buffered.pdf", build.(PDF.new(opts)))
       PDF.write_stream!(base <> "-stream.pdf", opts, build)
+
+      assert {:ok, chunks} =
+               PDF.stream_to([], fn acc, data -> {:ok, [data | acc]} end, opts, build)
+
+      File.write!(base <> "-direct.pdf", Enum.reverse(chunks))
+      assert File.read!(base <> "-direct.pdf") == File.read!(base <> "-stream.pdf")
     end
 
     {out, status} =
