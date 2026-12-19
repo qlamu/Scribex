@@ -1036,7 +1036,7 @@ defmodule Scribex do
   @doc """
   Place JPEG or PNG bytes at the top-left point `{x, y}` with the given width
   in points. The height follows the image's aspect ratio. See `image/6` for
-  fitting, cropping and rounded corners.
+  EXIF orientation, fitting, cropping and rounded corners.
   """
   @spec image(t(), number(), number(), binary(), number()) :: t()
   def image(doc, x, y, bytes, width), do: image(doc, x, y, bytes, width, [])
@@ -1046,6 +1046,11 @@ defmodule Scribex do
   Place an image without moving the cursor. Supply `:height` in points to
   fit the image into a box of the given width and height at `{x, y}`.
 
+  * `:exif_orientation` defaults to `false`. Set it to `true` to apply the
+    primary EXIF rotation or reflection before sizing, fitting and cropping.
+    All eight orientations are supported for JPEG (APP1 before the first
+    scan) and PNG (eXIf). Missing or invalid orientation data leaves the
+    image as stored. You can use this option without `:height`.
   * `:fit` defaults to `:contain`, which shows the entire image. Use `:cover`
     to fill the box and clip the overflow. Both preserve the aspect ratio.
   * `:align` (`:left`, `:center`, `:right`) and `:valign` (`:top`, `:middle`,
@@ -1058,12 +1063,13 @@ defmodule Scribex do
     Supply a nonblank UTF-8 description up to 8192 bytes. Omit it or use
     `alt: ""` for decoration. See [tagged PDFs](readme.html#tagged-pdfs).
 
-  PNG transparency is preserved. Clipping only affects display. The complete
-  image is embedded once and shared across placements, including different crops.
+  PNG transparency is preserved. The complete image is embedded once and
+  shared across orientations and crops. JPEG bytes retain their metadata.
 
       iex> bytes = File.read!("assets/scribex.png")
       iex> doc = Scribex.new()
-      iex> fitted = Scribex.image(doc, 48, 48, bytes, 120, height: 120, fit: :cover, radius: 12)
+      iex> opts = [exif_orientation: true, height: 120, fit: :cover, radius: 12]
+      iex> fitted = Scribex.image(doc, 48, 48, bytes, 120, opts)
       iex> Scribex.remaining_height(fitted) == Scribex.remaining_height(doc)
       true
   """
@@ -1079,8 +1085,8 @@ defmodule Scribex do
   `{x, y}`. The width is in points. The flow cursor stays in place.
 
   Use a `viewBox` or positive numeric SVG width and height. The options from
-  `image/6` apply. Set `:color` to an RGB color or a theme name to replace
-  `currentColor` (default black).
+  `image/6` apply except `:exif_orientation`. Set `:color` to an RGB color
+  or a theme name to replace `currentColor` (default black).
 
   Supports groups, basic shapes and paths with lines and Bézier curves.
   See the [SVG subset](readme.html#svg-logos-and-icons) for syntax and limits.

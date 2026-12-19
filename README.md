@@ -207,7 +207,7 @@ mix run examples/invoice.exs print.pdf print
 - `table/4` accepts a list of columns and an enumerable of rows. A column is `{label, width}` or `{label, width, :right | :center | :left | :justify}`. Widths include padding. Headers repeat and cells wrap. A row stays together when it fits on a fresh page. An oversized row continues across as many pages as it needs. Missing and extra cells raise with the row number.
 - Positioned drawing uses points measured from the top left. `text/5` uses a baseline, `rect/6` and `image/5` use the top-left corner, and `circle/5` uses a center and radius. `polygon/3` joins three or more vertices in order and closes the last edge. Use `measure/3` to obtain the advance used for text placement.
 - Circles, polygons, and rectangles accept `:fill`, `:stroke`, and `:line_width`. A fill by itself paints only the interior. Add `dash: {on, off}` to any outline or to `line/6` for repeating dashes measured in points. Colors accept hex strings or `{red, green, blue}` tuples with integer channels from 0 to 255.
-- `image(doc, x, y, image_bytes, width)` accepts JPEG or PNG bytes and preserves the aspect ratio. Supply pixels in display orientation. For example, `PDF.image(doc, 48, 48, File.read!("logo.png"), 96)` places a 96-point-wide logo. Reusing identical bytes across pages or in a repeating header shares one image and its transparency mask.
+- `image(doc, x, y, image_bytes, width)` accepts JPEG or PNG bytes and preserves the aspect ratio. By default it displays pixels as stored. For example, `PDF.image(doc, 48, 48, File.read!("logo.png"), 96)` places a 96-point-wide logo. Reusing identical bytes across pages or in a repeating header shares one image and its transparency mask.
 - PNGs can be grayscale, RGB, or indexed, including Adam7-interlaced images. Alpha channels, palette transparency, and transparent color keys blend against the underlying page. The writer compares color keys at the source precision and scales 16-bit samples to 8 bits for PDF 1.4. Animated PNGs use the default image. JPEGs retain their original 8-bit grayscale or RGB data.
 - `add_page/1` forces a page break. Use `add_page/2` to change the size, orientation or margins of the next page and its continuations.
 
@@ -232,9 +232,19 @@ PDF.write!("crops.pdf", doc)
 - Set `:align` to `:left`, `:center` (default) or `:right` and `:valign` to `:top`, `:middle` (default) or `:bottom`. These position the image within spare space or choose which edge to keep when cropping.
 - Set `:radius` to nonnegative points or a theme spacing name, with or without a height. The default is zero. Scribex rounds the visible image corners and caps the radius at half the shorter visible side. For a circular portrait, use equal width and height, `fit: :cover` and a radius of half the width.
 
-Images leave the cursor in place. Use `flow_block/3` to reserve space in flowing content. Both writers share one embedded image across crops. **Cropping only hides pixels.** Remove sensitive content from the source image before embedding it.
+Set `exif_orientation: true` for photos whose rotation or reflection is recorded in EXIF. Scribex applies all eight orientations before calculating the aspect ratio. Alignment and cropping refer to the displayed edges. For example, this square crop keeps the top of a portrait even if the camera stored it sideways.
 
-Run `mix run examples/images.exs images.pdf` to compare the full banner with left and right crops.
+```elixir
+photo = File.read!("photo.jpg")
+Scribex.image(doc, 48, 240, photo, 160,
+  exif_orientation: true, height: 160, fit: :cover, valign: :top)
+```
+
+The option also works with width alone. Scribex reads the primary image's orientation from JPEG APP1 segments before the first scan or a PNG `eXIf` chunk. Missing, malformed or unsupported orientation data leaves the pixels as stored. Leave the option off if the pixels are already upright and the metadata is stale.
+
+Images leave the cursor in place. Use `flow_block/3` to reserve space in flowing content. Both writers share one embedded image across orientations and crops. **Cropping only hides pixels.** JPEGs retain their original bytes, including EXIF metadata. Remove sensitive content and metadata before embedding.
+
+Run `mix run examples/images.exs images.pdf` to compare the full banner with left and right crops. Add a photo with `mix run examples/images.exs images.pdf photo.jpg` for a second page showing the stored and oriented views and two crops.
 
 ### SVG logos and icons
 

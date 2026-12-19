@@ -10,6 +10,122 @@ defmodule Scribex.ImageTest do
     page() |> PDF.image(20, 30, @jpeg, 80, opts) |> PDF.render()
   end
 
+  defp app1(data), do: <<0xFF, 0xE1, byte_size(data) + 2::16, data::binary>>
+
+  defp with_exif(tiff) do
+    <<0xFF, 0xD8, tail::binary>> = @jpeg
+    <<0xFF, 0xD8>> <> app1(<<"Exif", 0, 0, tiff::binary>>) <> tail
+  end
+
+  defp tiff(value),
+    do: <<"MM", 42::16, 8::32, 1::16, 0x0112::16, 3::16, 1::32, value::16, 0::16, 0::32>>
+
+  test "orientation is per placement and preserves JPEG bytes and the cursor across pages" do
+    jpeg = with_exif(tiff(6))
+    doc = page() |> PDF.space(15)
+    original = PDF.image(doc, 20, 30, jpeg, 80)
+
+    assert PDF.render(original) ==
+             PDF.render(PDF.image(doc, 20, 30, jpeg, 80, exif_orientation: false))
+
+    assert render([]) == render(exif_orientation: true)
+
+    rotated = PDF.image(original, 20, 30, jpeg, 80, exif_orientation: true)
+    assert PDF.remaining_height(rotated) == PDF.remaining_height(doc)
+    pdf = rotated |> PDF.add_page(size: {200, 300}) |> PDF.image(20, 30, jpeg, 80) |> PDF.render()
+    assert pdf =~ "80 0 0 40.0 20 130.0 cm /Im1 Do"
+    assert pdf =~ "0 -160.0 80 0 20 170.0 cm /Im1 Do"
+    assert pdf =~ "80 0 0 40.0 20 230.0 cm /Im1 Do"
+    assert length(:binary.matches(pdf, jpeg)) == 1
+    assert length(:binary.matches(pdf, "/Subtype /Image /Width 16 /Height 8")) == 1
+  end
+
+  test "little-endian, offset directories and unrelated APP1 segments work before the first scan" do
+    tiff =
+      <<"II", 42::little-16, 12::little-32, 0::32, 2::little-16, 0x0100::little-16, 4::little-16,
+        1::little-32, 16::little-32, 0x0112::little-16, 3::little-16, 1::little-32, 8::little-16,
+        0::16, 0::32>>
+
+    metadata = app1("unrelated") <> app1(<<"Exif", 0, 0, tiff::binary>>)
+    scan = <<0xFF, 0xDA>>
+    jpeg = :binary.replace(@jpeg, scan, metadata <> scan)
+    assert Scribex.JPEG.info!(jpeg).orientation == 8
+
+    pdf =
+      page()
+      |> PDF.image(20, 30, jpeg, 80, height: 80, align: :right, exif_orientation: true)
+      |> PDF.render()
+
+    assert pdf =~ "0 80 -40.0 0 100.0 90 cm"
+    assert Scribex.JPEG.info!(:binary.replace(@jpeg, scan, scan <> metadata)).orientation == 1
+  end
+
+  test "unusable EXIF, thumbnail directories and out-of-bounds offsets leave pixels as stored" do
+    valid = tiff(6)
+    <<_::binary-size(8), directory::binary>> = valid
+
+    for data <-
+          [
+            "",
+            <<"MM", 41::16, 8::32, directory::binary>>,
+            <<"II", 42::little-16, 0xFFFFFFFF::32>>,
+            <<"MM", 42::16, 8::32, 0::16, 14::32, directory::binary>>,
+            <<"MM", 42::16, 8::32, 65_535::16, directory::binary>>,
+            <<"MM", 42::16, 8::32, 1::16, 0x0112::16, 4::16, 1::32, 6::16, 0::48>>,
+            <<"MM", 42::16, 8::32, 1::16, 0x0112::16, 3::16, 2::32, 6::16, 0::48>>,
+            tiff(0),
+            tiff(9)
+          ] ++ for(size <- 0..(byte_size(valid) - 1), do: binary_part(valid, 0, size)) do
+      bytes = with_exif(data)
+
+      assert PDF.render(PDF.image(page(), 0, 0, bytes, 80, exif_orientation: true)) ==
+               PDF.render(PDF.image(page(), 0, 0, bytes, 80))
+    end
+  end
+
+  @tag :reader
+  @tag :tmp_dir
+  test "all eight orientations match independent JPEG and transparent PNG crops", %{tmp_dir: dir} do
+    script = Path.join(__DIR__, "read_orientation.py")
+    {out, status} = System.cmd("python3", [script, dir], stderr_to_stdout: true)
+    assert status == 0, out
+
+    build = fn doc ->
+      doc
+      |> orientation_grid(dir, "jpg")
+      |> PDF.add_page()
+      |> orientation_grid(dir, "png")
+    end
+
+    opts = [size: {448, 896}, margin: 0]
+    buffered = Path.join(dir, "buffered.pdf")
+    streamed = Path.join(dir, "stream.pdf")
+    PDF.write!(buffered, build.(PDF.new(opts)))
+    PDF.write_stream!(streamed, opts, build)
+    {:ok, chunks} = PDF.stream_to([], fn chunks, data -> {:ok, [data | chunks]} end, opts, build)
+    assert IO.iodata_to_binary(Enum.reverse(chunks)) == File.read!(streamed)
+
+    {out, status} =
+      System.cmd("python3", [script, dir, buffered, streamed], stderr_to_stdout: true)
+
+    assert status == 0, out
+  end
+
+  defp orientation_grid(doc, dir, ext) do
+    Enum.reduce(1..8, doc, fn n, doc ->
+      image = File.read!(Path.join(dir, "#{n}.#{ext}"))
+      y = 8 + (n - 1) * 112
+      fit = [height: 96, exif_orientation: true]
+      crop = [fit: :cover, radius: 24] ++ fit
+
+      doc
+      |> PDF.image(8, y, image, 96, height: 96)
+      |> PDF.image(120, y, image, 96, [align: :right, valign: :top] ++ fit)
+      |> PDF.image(232, y, image, 96, [align: :left, valign: :top] ++ crop)
+      |> PDF.image(344, y, image, 96, [align: :right, valign: :bottom] ++ crop)
+    end)
+  end
+
   test "width alone retains the original placement and leaves the cursor in place" do
     doc = page() |> PDF.space(15)
     placed = PDF.image(doc, 20, 30, @jpeg, 80)
@@ -91,6 +207,9 @@ defmodule Scribex.ImageTest do
           [radius: -1],
           [radius: :unknown],
           [radius: "5"],
+          [exif_orientation: :auto],
+          [exif_orientation: nil],
+          [exif_orientation: true, exif_orientation: false],
           [crop: true],
           [height: 1, height: 2],
           :cover

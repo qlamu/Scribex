@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Added `exif_orientation: true` to `image/6` for JPEG and PNG rotations
+  and reflections. Fitting and cropping use the displayed dimensions.
+  Existing calls keep the stored orientation.
 - Added multiline text fields, radio groups and single-choice dropdowns
   with printable appearances and per-control labels. The reading room pass
   demonstrates all three in buffered and streaming PDF/UA-1 output.

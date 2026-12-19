@@ -13,7 +13,7 @@ defmodule Scribex.PNG do
       chunks =
         chunks!(
           rest,
-          %{palette: nil, transparency: nil, data: [], data_ended: false},
+          %{palette: nil, transparency: nil, data: [], data_ended: false, orientation: nil},
           type,
           depth
         )
@@ -39,6 +39,7 @@ defmodule Scribex.PNG do
       %{
         width: w,
         height: h,
+        orientation: chunks.orientation || 1,
         space: color_space(type, chunks.palette),
         data: :zlib.compress(pixels),
         filter: "/FlateDecode",
@@ -82,13 +83,19 @@ defmodule Scribex.PNG do
       {"IEND", <<>>, <<>>} when state.data != [] ->
         state
 
-      {<<first, _::binary>> = name, _, rest} when first in ?a..?z and name != "tRNS" ->
+      {<<first, _::binary>> = name, part, rest} when first in ?a..?z and name != "tRNS" ->
+        state = ancillary(state, name, part)
         chunks!(rest, %{state | data_ended: state.data != []}, type, depth)
 
       _ ->
         raise ArgumentError, "invalid PNG chunk or chunk order"
     end
   end
+
+  defp ancillary(%{orientation: nil} = state, "eXIf", tiff),
+    do: %{state | orientation: Scribex.EXIF.orientation(tiff)}
+
+  defp ancillary(state, _, _), do: state
 
   defp color_space(3, palette),
     do: [

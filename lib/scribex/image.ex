@@ -2,7 +2,14 @@ defmodule Scribex.Image do
   @moduledoc false
   alias Scribex.{Graphics, JPEG, Layout, PNG, Theme}
 
-  @defaults %{height: nil, fit: :contain, align: :center, valign: :middle, radius: 0}
+  @defaults %{
+    height: nil,
+    fit: :contain,
+    align: :center,
+    valign: :middle,
+    radius: 0,
+    exif_orientation: false
+  }
 
   def draw(doc, x, y, bytes, width, opts) do
     width = Layout.positive!(width, :width)
@@ -18,22 +25,39 @@ defmodule Scribex.Image do
           {image, Map.put(doc.images, bytes, image)}
       end
 
-    {{left, top, w, h}, visible} = placement(x, y, width, image.width, image.height, options)
+    orientation = if options.exif_orientation, do: image.orientation, else: 1
+
+    {sw, sh} =
+      if orientation >= 5, do: {image.height, image.width}, else: {image.width, image.height}
+
+    {{left, top, w, h}, visible} = placement(x, y, width, sw, sh, options)
 
     Layout.op(%{doc | images: images}, [
       "q ",
       clip(doc, visible, options.fit),
-      Layout.number(w),
-      " 0 0 ",
-      Layout.number(h),
-      " ",
-      Layout.number(left),
-      " ",
-      Layout.number(doc.height - top - h),
+      matrix(orientation, left, doc.height - top - h, w, h),
       " cm /",
       image.tag,
       " Do Q\n"
     ])
+  end
+
+  # Map the image's unit square into the fitted rectangle in PDF coordinates
+  # (origin at bottom left). The clip is already in display coordinates.
+  defp matrix(orientation, x, y, w, h) do
+    values =
+      case orientation do
+        1 -> [w, 0, 0, h, x, y]
+        2 -> [-w, 0, 0, h, x + w, y]
+        3 -> [-w, 0, 0, -h, x + w, y + h]
+        4 -> [w, 0, 0, -h, x, y + h]
+        5 -> [0, -h, -w, 0, x + w, y + h]
+        6 -> [0, -h, w, 0, x, y + h]
+        7 -> [0, h, w, 0, x, y]
+        8 -> [0, h, -w, 0, x + w, y]
+      end
+
+    Enum.map_intersperse(values, " ", &Layout.number/1)
   end
 
   # Both bitmap and vector sources use the same fitting and alignment rules.
@@ -74,6 +98,10 @@ defmodule Scribex.Image do
        do: raise(ArgumentError, "image fit, align and valign require :height")
 
     options = Map.merge(@defaults, Map.new(opts))
+
+    unless is_boolean(options.exif_orientation),
+      do: raise(ArgumentError, "image exif_orientation must be boolean")
+
     if Keyword.has_key?(opts, :height), do: Layout.positive!(options.height, :height)
     radius = Theme.points(doc.theme, options.radius)
 

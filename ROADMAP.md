@@ -18,6 +18,10 @@ text, radio buttons and a dropdown. The reader suite checks both writers'
 labels, tab order, printed appearances and saved edits. The [PDF.js check](test/check_accessibility.mjs)
 supports Chrome, Firefox, WebKit and an optional Safari WebDriver session.
 
+JPEG and PNG placements now support [opt-in EXIF orientation](README.md#fitting-and-cropping-images).
+The reader suite checks all eight orientations, including reflected crops
+and transparent PNGs, in both writers.
+
 The proposals below have no release dates or version numbers assigned.
 See the [changelog](CHANGELOG.md) for what shipped through 1.14.0, the
 [gallery](https://qlamu.github.io/Scribex/#examples) and [cookbook](COOKBOOK.md)
@@ -34,8 +38,7 @@ system versions alongside any missed labels, values or navigation steps.
 
 ## Longer-term design work
 
-- **Images.** Test opt-in EXIF orientation with [fitting and cropping](README.md#fitting-and-cropping-images),
-  including mirrored photos. Evaluate CMYK JPEGs separately with Adobe
+- **Images.** Evaluate CMYK JPEGs with Adobe
   APP14 fixtures and color checks before allowing them in archival output.
 - **SVG.** Extend the [supported subset](README.md#supported-svg-subset)
   with dashed strokes, then local definitions for clipping and gradients.

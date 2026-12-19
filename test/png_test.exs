@@ -26,6 +26,21 @@ defmodule Scribex.PNGTest do
     {:zlib.uncompress(image.data), image.mask && :zlib.uncompress(image.mask)}
   end
 
+  test "eXIf before or after image data leaves the samples, mask and chunk checks intact" do
+    raw = <<0, 10, 255, 20, 128>>
+    tiff = <<"MM", 42::16, 8::32, 1::16, 0x0112::16, 3::16, 1::32, 5::16, 0::16, 0::32>>
+    bytes = png(2, 1, 8, 4, raw)
+    before_data = png(2, 1, 8, 4, raw, [{"eXIf", tiff}])
+    ending = chunk("IEND", "")
+    after_data = :binary.replace(bytes, ending, chunk("eXIf", tiff) <> ending)
+    assert PNG.info!(before_data).orientation == 5
+    assert PNG.info!(before_data) == PNG.info!(after_data)
+    assert planes(before_data) == planes(bytes)
+    assert PNG.info!(png(2, 1, 8, 4, raw, [{"eXIf", <<"MM">>}])) == PNG.info!(bytes)
+    corrupt = :binary.replace(after_data, "MM", "II")
+    assert_raise ArgumentError, ~r/checksum/, fn -> PNG.info!(corrupt) end
+  end
+
   test "all five row filters reconstruct gray and alpha independently" do
     # Previous pixels (10,80) (30,50). Current pixels (20,40) (15,70).
     for {filter, bytes} <- [
