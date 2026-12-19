@@ -217,10 +217,11 @@ defmodule Scribex do
       iex> Scribex.render(doc) =~ "/S /Form"
       true
 
-  Set `pdfa: :a2b` to target PDF/A-2b (PDF 1.7), with or without tagging.
-  The default is `false`. Use registered TrueType fonts for all text, including
-  page numbers. Built-in fonts raise at finalization. Forms, notes and file
-  attachments are unsupported. See [archival PDFs](readme.html#archival-pdfs).
+  Set `pdfa: :a2b` or `pdfa: :a3b` to target PDF/A-2b or PDF/A-3b (PDF 1.7),
+  with or without tagging. The default is `false`. Use registered TrueType
+  fonts for all text, including page numbers. Built-in fonts raise at
+  finalization. Both profiles reject forms and notes. Only PDF/A-3b allows
+  associated files via `attach_file/4`. See [archival PDFs](readme.html#archival-pdfs).
 
       iex> bytes = File.read!("examples/DejaVuSans-subset.ttf")
       iex> doc = Scribex.new(pdfa: :a2b) |> Scribex.register_font(:body, bytes)
@@ -589,6 +590,21 @@ defmodule Scribex do
   ASCII filename. Set `:mime_type` to a type without parameters (default
   `application/octet-stream`). Both writers retain up to 256 attachments
   totaling at most 32 MiB until finalization. Supply trusted contents.
+
+  PDF/A-2b rejects attachments. With `pdfa: :a3b`, each file is associated
+  with the document. Supply both `:mime_type` and `:relationship` (one of
+  `:source`, `:data`, `:alternative`, `:supplement` or `:unspecified`). Optionally
+  provide `:modified_at` as a UTC `DateTime` for the file modification date.
+
+  Set `factur_x: :minimum` on `factur-x.xml` with `mime_type: "text/xml"` and
+  `relationship: :data` to declare the Factur-X MINIMUM profile in XMP.
+  The caller supplies validated XML and matching visible invoice content.
+  Scribex embeds the bytes unchanged and does not parse the XML.
+
+      iex> doc = Scribex.new(pdfa: :a3b)
+      iex> doc = Scribex.attach_file(doc, "items.csv", "qty", mime_type: "text/csv", relationship: :source)
+      iex> Scribex.render(doc) =~ "/AFRelationship /Source"
+      true
 
       iex> doc = Scribex.new() |> Scribex.attach_file("items.csv", "qty\\n2\\n", mime_type: "text/csv")
       iex> Scribex.render(doc) =~ "/EmbeddedFiles"

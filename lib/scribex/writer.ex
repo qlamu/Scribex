@@ -632,30 +632,62 @@ defmodule Scribex.Writer do
     {entries, objects} =
       files
       |> Enum.sort_by(&elem(&1, 0))
-      |> Enum.map_reduce(objects, fn {name, {mime, bytes}}, acc ->
+      |> Enum.map_reduce(objects, fn {name, file}, acc ->
         key = ["<", Base.encode16(name), ">"]
 
         dict = [
           " /Type /EmbeddedFile /Subtype /",
-          String.replace(mime, "/", "#2F"),
-          " /Params << /Size ",
-          int(byte_size(bytes)),
-          " >>"
+          String.replace(file.mime, "/", "#2F"),
+          file_params(file.association, file.data)
         ]
 
-        {data, acc} = add(acc, stream(bytes, compress, dict))
-        spec = ["<< /Type /Filespec /F ", key, " /EF << /F ", ref(data), " >> >>"]
+        {data, acc} = add(acc, stream(file.data, compress, dict))
+
+        spec = [
+          "<< /Type /Filespec /F ",
+          key,
+          file_details(name, file.association),
+          " /EF << /F ",
+          ref(data),
+          " >> >>"
+        ]
+
         {id, acc} = add(acc, spec)
-        {[key, " ", ref(id), " "], acc}
+        {{key, ref(id), file.association}, acc}
       end)
 
     dests = destination_names(destinations, pages)
-    embedded = if entries == [], do: [], else: [" /EmbeddedFiles << /Names [", entries, "] >>"]
+    pairs = for {key, id, _} <- entries, do: [key, " ", id, " "]
+    embedded = if entries == [], do: [], else: [" /EmbeddedFiles << /Names [", pairs, "] >>"]
+    associated = for {_, id, association} <- entries, association != nil, do: [id, " "]
 
     names =
       if dests == [] and embedded == [], do: [], else: [" /Names <<", dests, embedded, " >>"]
 
-    {names, objects}
+    catalog = if associated == [], do: names, else: [names, " /AF [", associated, "]"]
+    {catalog, objects}
+  end
+
+  # In PDF/A-3 a Params dictionary must include a real modification date.
+  defp file_params(%{modified_at: nil}, _), do: []
+  defp file_params(nil, bytes), do: [" /Params << /Size ", int(byte_size(bytes)), " >>"]
+
+  defp file_params(%{modified_at: date}, bytes),
+    do: [" /Params << /Size ", int(byte_size(bytes)), " /ModDate (", date, ") >>"]
+
+  defp file_details(_, nil), do: []
+
+  defp file_details(name, association) do
+    description = if association.factur_x, do: "Factur-X invoice data", else: name
+
+    [
+      " /UF ",
+      text_string(name),
+      " /Desc ",
+      text_string(description),
+      " /AFRelationship /",
+      association.relationship
+    ]
   end
 
   defp destination_names(names, _) when map_size(names) == 0, do: []
@@ -773,7 +805,7 @@ defmodule Scribex.Writer do
   defp region_command(name), do: ["/", name, " Do\n"]
 
   # IDs 1..3 are the catalog, page tree and Info. PDF/A also reserves 4.
-  defp first_object(%{pdfa: :a2b}), do: 5
+  defp first_object(%{pdfa: profile}) when profile in [:a2b, :a3b], do: 5
   defp first_object(_), do: 4
 
   def write_stream!(path, doc, build) do

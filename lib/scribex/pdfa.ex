@@ -9,13 +9,13 @@ defmodule Scribex.PDFA do
 
   def validate!(false, _), do: :ok
 
-  def validate!(:a2b, opts) do
+  def validate!(profile, opts) when profile in [:a2b, :a3b] do
     Scribex.Metadata.validate!(opts, "PDF/A")
   end
 
-  def validate!(_, _), do: raise(ArgumentError, "pdfa must be false or :a2b")
+  def validate!(_, _), do: raise(ArgumentError, "pdfa must be false, :a2b or :a3b")
 
-  # PDF/A-2 limits string objects to 32,767 bytes, including the UTF-16 BOM.
+  # PDF/A-2 and PDF/A-3 limit string objects to 32,767 bytes, including the UTF-16 BOM.
   def check_string!(text, label) when byte_size(text) > 16_382 do
     # A single UTF-16 code unit can take up to three bytes in UTF-8.
     if byte_size(text) > 3 * 16_382 or
@@ -31,7 +31,7 @@ defmodule Scribex.PDFA do
   # without copying the stream or descending into paths and text runs.
   def check_commands!(false, _), do: :ok
 
-  def check_commands!(:a2b, commands) do
+  def check_commands!(profile, commands) when profile in [:a2b, :a3b] do
     0 = depth(commands, 0)
     :ok
   end
@@ -53,7 +53,7 @@ defmodule Scribex.PDFA do
   # Hash serialized objects incrementally so streaming never rereads a page.
   # The two identifiers match because Scribex always writes a new file.
   def digest(false), do: nil
-  def digest(:a2b), do: :erlang.md5_init()
+  def digest(profile) when profile in [:a2b, :a3b], do: :erlang.md5_init()
 
   def update(nil, _), do: nil
   def update(state, data), do: :erlang.md5_update(state, data)

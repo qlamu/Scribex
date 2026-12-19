@@ -21,7 +21,7 @@ defmodule Scribex.MixProject do
           "Changelog" => "https://hexdocs.pm/scribex/changelog.html"
         },
         files:
-          ~w(lib/**/*.ex examples/*.exs examples/DejaVuSans-subset.ttf examples/DejaVuSans-LICENSE.txt examples/PirataOne-Regular.ttf examples/PirataOne-OFL.txt examples/NotoSansArabic-subset.ttf examples/NotoSansDevanagari-subset.ttf examples/Noto-OFL.txt assets/scribex.png assets/sRGB-v2-magic.icc mix.exs .formatter.exs README.md COOKBOOK.md CHANGELOG.md LICENSE)
+          ~w(lib/**/*.ex examples/*.exs examples/factur-x.xml examples/DejaVuSans-subset.ttf examples/DejaVuSans-LICENSE.txt examples/PirataOne-Regular.ttf examples/PirataOne-OFL.txt examples/NotoSansArabic-subset.ttf examples/NotoSansDevanagari-subset.ttf examples/Noto-OFL.txt assets/scribex.png assets/sRGB-v2-magic.icc mix.exs .formatter.exs README.md COOKBOOK.md CHANGELOG.md LICENSE)
       ],
       deps: [
         {:credo, "~> 1.7", only: [:dev, :test], runtime: false},

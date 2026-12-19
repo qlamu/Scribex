@@ -10,26 +10,15 @@ Direct streaming is available on the development branch. See the
 The synchronous callback keeps the builder in the calling process and
 lets the client pause generation at each page.
 
+The development branch also supports [archival invoices](README.md#archival-invoices)
+with PDF/A-3b associated files and a Factur-X 1.09 MINIMUM example.
+
 The proposals below have no release dates or version numbers assigned.
 See the [changelog](CHANGELOG.md) for what shipped through 1.14.0, the
 [gallery](https://qlamu.github.io/Scribex/#examples) and [cookbook](COOKBOOK.md)
 for working examples, and [AGENTS.md](AGENTS.md) for verification guidelines.
 
 ## Next
-
-### Archival invoices
-
-1. Prototype opt-in `pdfa: :a3b` using the existing output intent, XMP and
-   attachment support. Add document-level [associated files](https://pdfa.org/files-inside-pdf)
-   with MIME types and explicit relationships. Keep the current PDF/A-2b
-   restrictions. Check both writers' output with veraPDF and extract the
-   original attachment byte for byte.
-2. Build one [Factur-X / ZUGFeRD](https://fnfe-mpe.org/factur-x/) example
-   for a named version and profile using caller-supplied invoice XML.
-   Check the filename, relationship and XMP against that profile. Validate
-   the XML with its schema and Schematron rules in tests, and compare the
-   invoice number, currency and totals with the visible invoice. Keep XML
-   generation and business-rule validation outside the PDF writer.
 
 ### Accessible forms
 

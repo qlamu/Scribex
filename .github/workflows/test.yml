@@ -30,7 +30,7 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: '3.12'
-      - run: python3 -m pip install pypdf==6.21.4 pikepdf==10.18.4 Pillow==13.0.0
+      - run: python3 -m pip install pypdf==6.21.4 pikepdf==10.18.4 Pillow==13.0.0 factur-x==7.10 saxonche==12.9.0
       - name: Enable the optional signing check
         if: matrix.elixir == '1.20.4'
         run: |

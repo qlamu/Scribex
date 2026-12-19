@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Added `pdfa: :a3b` for PDF/A-3b output and document-level associated files
+  with explicit MIME types and relationships. PDF/A-2b still rejects attachments.
+- Added `factur_x: :minimum` to `attach_file/4` for Factur-X metadata and a
+  Factur-X 1.09 MINIMUM invoice example with caller-supplied XML. The reader
+  suite checks the XML schema, Schematron rules and printed amounts.
 - Added `Scribex.stream_to/4` for direct, synchronous delivery to a chunked
   Phoenix response or another iodata callback. A failed write stops generation
   and returns the reason and last successful state.

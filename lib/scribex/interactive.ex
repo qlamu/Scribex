@@ -75,7 +75,7 @@ defmodule Scribex.Interactive do
   end
 
   # Page annotations share the placement and pagination path used by links.
-  defp annotate(%{pdfa: :a2b}, _, _, _, _, _),
+  defp annotate(%{pdfa: profile}, _, _, _, _, _) when profile in [:a2b, :a3b],
     do: raise(ArgumentError, "Scribex PDF/A output does not support form fields or notes")
 
   defp annotate(doc, x, y, width, height, item) do
@@ -90,10 +90,19 @@ defmodule Scribex.Interactive do
   end
 
   def attach_file(%{pdfa: :a2b}, _, _, _),
-    do: raise(ArgumentError, "Scribex PDF/A output does not support attachments")
+    do:
+      raise(
+        ArgumentError,
+        "Scribex PDF/A-2b does not support attachments. Use pdfa: :a3b for associated files"
+      )
 
   def attach_file(doc, name, data, opts) do
-    opts = options!(opts, [:mime_type])
+    allowed =
+      if doc.pdfa == :a3b,
+        do: [:mime_type, :relationship, :modified_at, :factur_x],
+        else: [:mime_type]
+
+    opts = options!(opts, allowed)
 
     unless is_binary(name) and byte_size(name) in 1..255 and
              Regex.match?(~r/\A[A-Za-z0-9_-][A-Za-z0-9_. -]*\z/, name) and
@@ -111,18 +120,72 @@ defmodule Scribex.Interactive do
                "expected binary attachments totaling at most 32 MiB and 256 files"
              )
 
-    mime = Keyword.get(opts, :mime_type, "application/octet-stream")
+    mime =
+      Keyword.get(
+        opts,
+        :mime_type,
+        if(doc.pdfa == :a3b, do: nil, else: "application/octet-stream")
+      )
 
     unless is_binary(mime) and byte_size(mime) <= 126 and
              Regex.match?(~r/\A[a-zA-Z0-9.+_-]+\/[a-zA-Z0-9.+_-]+\z/, mime),
-           do: raise(ArgumentError, "expected a MIME type such as text/plain")
+           do: raise(ArgumentError, "expected :mime_type such as text/plain")
+
+    file = %{mime: mime, data: data, association: association(doc.pdfa, name, mime, data, opts)}
 
     %{
       doc
-      | attachments: Map.put(doc.attachments, name, {mime, data}),
+      | attachments: Map.put(doc.attachments, name, file),
         attachment_bytes: doc.attachment_bytes + byte_size(data)
     }
   end
+
+  @relationships %{
+    source: "Source",
+    data: "Data",
+    alternative: "Alternative",
+    supplement: "Supplement",
+    unspecified: "Unspecified"
+  }
+
+  defp association(false, _, _, _, _), do: nil
+
+  defp association(:a3b, name, mime, data, opts) do
+    relationship =
+      @relationships[opts[:relationship]] ||
+        raise(
+          ArgumentError,
+          "PDF/A-3b requires :relationship of :source, :data, :alternative, :supplement or :unspecified"
+        )
+
+    factur_x = Keyword.get(opts, :factur_x, false)
+
+    if factur_x != false and
+         not (factur_x == :minimum and name == "factur-x.xml" and mime == "text/xml" and
+                relationship == "Data" and data != ""),
+       do:
+         raise(
+           ArgumentError,
+           "factur_x: :minimum requires nonempty factur-x.xml with MIME type text/xml and relationship: :data"
+         )
+
+    %{
+      relationship: relationship,
+      modified_at: modified_at(opts[:modified_at]),
+      factur_x: factur_x
+    }
+  end
+
+  defp modified_at(nil), do: nil
+
+  defp modified_at(
+         %DateTime{calendar: Calendar.ISO, utc_offset: 0, std_offset: 0, year: year} = date
+       )
+       when year in 1..9999 do
+    Calendar.strftime(date, "D:%Y%m%d%H%M%SZ")
+  end
+
+  defp modified_at(_), do: raise(ArgumentError, "expected :modified_at to be a UTC DateTime")
 
   defp options!(opts, allowed) do
     unless Keyword.keyword?(opts) and length(opts) == map_size(Map.new(opts)),

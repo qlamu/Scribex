@@ -14,7 +14,7 @@ Generate PDFs directly in Elixir. The default format is PDF 1.4. Scribex uses El
 - [Images](#fitting-and-cropping-images) · [SVG logos and icons](#svg-logos-and-icons) · [Native vector charts](#native-vector-charts) · [Vector Code 128 barcodes](#vector-code-128-barcodes) · [Vector QR Codes](#vector-qr-codes)
 - [Sizing and styling tables](#sizing-and-styling-tables) · [Advanced tables](#advanced-tables) · [Large reports](#large-reports) · [Direct streaming](#direct-streaming) · [Object storage](#multipart-uploads-to-object-storage)
 - [Page sizes, margins and orientation](#page-sizes-margins-and-orientation) · [Headers and footers](#repeating-page-headers-and-footers) · [Page numbering](#page-numbering) · [Internal links, bookmarks and contents](#internal-links-bookmarks-and-contents)
-- [Document security](#document-security) · [Archival PDFs](#archival-pdfs) · [Tagged PDFs](#tagged-pdfs) · [Accessible forms and PDF/UA-1](#accessible-forms) · [Interactive documents](#interactive-documents)
+- [Document security](#document-security) · [Archival PDFs](#archival-pdfs) · [Archival invoices](#archival-invoices) · [Tagged PDFs](#tagged-pdfs) · [Accessible forms and PDF/UA-1](#accessible-forms) · [Interactive documents](#interactive-documents)
 - [Run the example and tests](#run-the-example-and-tests) · [Local documentation and packaging](#local-documentation-and-packaging) · [License](#license)
 
 ## Installation
@@ -769,7 +769,7 @@ end)
 - **Fonts** must be embedded. Use registered static TrueType faces for every printed character, including labels, fallback text, headers and generated contents. Subsetting is supported. A built-in font used anywhere raises `ArgumentError` at finalization.
 - **Color** uses a shared sRGB output intent. Prepare RGB artwork in sRGB before embedding it. Scribex supports grayscale and transparency and performs no color conversion. The bundled `assets/sRGB-v2-magic.icc` comes from Clinton Ingram’s [Compact ICC Profiles](https://github.com/saucecontrol/Compact-ICC-Profiles) (CC0 1.0).
 - **Metadata** includes the profile identification in UTF-8 XMP. The title and author appear in both XMP and the PDF information dictionary. Supply XML-compatible text. A deterministic trailer ID covers the serialized objects, including pages already flushed to disk.
-- **Limits** include page dimensions from 3 to 14,400 points, 28 levels of graphics state nesting and 32,767 bytes per encoded string or text run. Links and bookmarks work in both writers. Scribex rejects form fields, notes and attachments in archival mode.
+- **Limits** include page dimensions from 3 to 14,400 points, 28 levels of graphics state nesting and 32,767 bytes per encoded string or text run. Links and bookmarks work in both writers. Both archival profiles reject form fields and notes. PDF/A-2b also rejects attachments.
 
 Validate the finished file with [veraPDF](https://software.verapdf.org/), especially when changing fonts, images or post-processing. Scribex does not run a validator at generation time. Try the bundled collection record from the repository root.
 
@@ -780,9 +780,37 @@ verapdf --format text --flavour 2b archive.pdf
 
 With `verapdf` on your path, `mix test --include reader test/pdfa_test.exs` also validates four multi-page samples from both writers. Without it the reader checks still inspect metadata, resources and text and compare rendered pages.
 
+### Archival invoices
+
+On the development branch, `pdfa: :a3b` targets PDF/A-3b with the same embedded fonts, color profile and layout restrictions as PDF/A-2b. Use it with `new/1`, `write_stream!/3` or `stream_to/4`. Each attachment is an [associated file](https://pdfa.org/files-inside-pdf) on the document. The file specification appears in both the catalog’s `/AF` array and the attachments name tree.
+
+Supply a MIME type and an explicit `:relationship` for every file. Choose `:source` for source material, `:data` for structured data, `:alternative` for an equivalent representation, `:supplement` for supporting material or `:unspecified` for an unknown relationship. Optionally supply the file’s `:modified_at` as a UTC `DateTime`. Scribex omits the file parameters when the date is unknown. All streaming modes retain attachments until finalization, with a combined limit of 32 MiB and 256 files.
+
+The [Factur-X](https://fnfe-mpe.org/factur-x/) example targets **1.09 MINIMUM**. This profile carries a subset of invoice data. The example uses a fixed sample sale and reads its matching XML from a separate file. When adapting it, supply both the visible details and validated XML from the same invoice record.
+
+```sh
+mix run examples/factur_x.exs invoice.pdf examples/factur-x.xml
+verapdf --format text --flavour 3b invoice.pdf
+```
+
+Inside a PDF/A-3b builder, attach the original XML to the visible invoice with `attach_file/4`.
+
+```elixir
+Scribex.attach_file(doc, "factur-x.xml", xml_bytes,
+  mime_type: "text/xml",
+  relationship: :data,
+  modified_at: ~U[2026-09-14 08:00:00Z],
+  factur_x: :minimum
+)
+```
+
+The `:factur_x` option adds the PDF/A extension schema and the four invoice properties to XMP. The [XMP schema version](https://github.com/phax/kaltblut/blob/main/docs/2.5.2.md#3-pdfa-xmp-extension-schema-factur-x-10) stays `1.0`. The filename alone never enables the profile. Scribex checks the attachment settings and preserves the supplied bytes. Your application is responsible for XML generation, validation, business rules and agreement with the printed invoice.
+
+Run `mix test --include reader test/pdfa3_test.exs` with the reader tools below. The test extracts the embedded file, compares the original bytes and checks the invoice number, currency, net, VAT, gross and payable amounts against the printed page. It runs the 1.09 MINIMUM XSD and compiled Schematron locally with the code lists packaged in `factur-x`. With `verapdf` on the path it also validates PDF/A-3b for both writers.
+
 ## Tagged PDFs
 
-Both writers support opt-in tagging starting with Scribex 1.7.0. Set `tagged: true` to include a structure tree that assistive technology can follow. Tagged files use PDF 1.5 for explicit column header scope, or PDF 1.7 with `pdfa: :a2b` or `pdfua: :ua1`. Set `:lang` to help readers pronounce the text. Scribex accepts 2–8 ASCII letters followed by optional hyphen-separated groups of 1–8 letters or digits, up to 63 bytes overall. It does not check the language registry.
+Both writers support opt-in tagging starting with Scribex 1.7.0. Set `tagged: true` to include a structure tree that assistive technology can follow. Tagged files use PDF 1.5 for explicit column header scope, or PDF 1.7 with `pdfa: :a2b`, `pdfa: :a3b` or `pdfua: :ua1`. Set `:lang` to help readers pronounce the text. Scribex accepts 2–8 ASCII letters followed by optional hyphen-separated groups of 1–8 letters or digits, up to 63 bytes overall. It does not check the language registry.
 
 ```elixir
 alias Scribex, as: PDF
@@ -1068,7 +1096,7 @@ From a repository checkout, run `mix deps.get --check-locked` once to fetch the 
 
 Run `mix run examples/page_layouts.exs /tmp/print-run.pdf` for a portrait cover and landscape job list, or `mix run examples/dispatch.exs /tmp/dispatch.pdf` for the two-page dispatch register. Run `mix test` for the regression suite. The small test fonts contain original geometric shapes covering Unicode aliases and BMP/non-BMP mapping.
 
-CI also runs `mix test --include reader` with Python 3, `pypdf`, `pikepdf`, Pillow and Poppler’s `pdfinfo` and `pdftoppm` installed. This checks text extraction, page totals and PNG transparency, and compares rendered pages with full and subset fonts from both writers. The multilingual tests compare shaped pages against hand-ordered visual references. The tagging tests follow structure references in both directions and compare rendered pages against untagged output.
+CI also runs `mix test --include reader` with Python 3, `pypdf`, `pikepdf`, Pillow, `factur-x==7.10`, `saxonche==12.9.0` and Poppler’s `pdfinfo` and `pdftoppm` installed. This checks text extraction, page totals and PNG transparency, and compares rendered pages with full and subset fonts from both writers. The multilingual tests compare shaped pages against hand-ordered visual references. The tagging tests follow structure references in both directions and compare rendered pages against untagged output.
 
 Run `mix test --include reader test/writer_matrix_test.exs` to compare buffered, file-streamed and direct output across ordinary and tagged PDFs, PDF/A-2b with and without tags, and PDF/UA-1. The reports exercise basic and OpenType shaping, automatic and explicit page breaks, and page totals. With `verapdf` on your path, the same test validates every archival and accessible report against its requested profile.
 
