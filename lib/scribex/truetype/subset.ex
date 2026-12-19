@@ -59,7 +59,9 @@ defmodule Scribex.TrueType.Subset do
           raise ArgumentError, "invalid TrueType loca format"
       end
 
-    if stop < start, do: raise(ArgumentError, "invalid TrueType glyph offsets")
+    if stop < start or stop > byte_size(tables["glyf"]),
+      do: raise(ArgumentError, "invalid TrueType glyph offsets")
+
     data = binary_part(tables["glyf"], start, stop - start)
 
     case data do

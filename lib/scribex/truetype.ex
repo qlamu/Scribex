@@ -7,23 +7,24 @@ defmodule Scribex.TrueType do
     tables =
       for <<tag::binary-size(4), _checksum::32, offset::32,
             length::32 <-
-              binary_part(rest, 0, count * 16)>>,
+              slice(rest, 0, count * 16)>>,
           into: %{} do
-        {tag, binary_part(data, offset, length)}
+        {tag, slice(data, offset, length)}
       end
 
     if Map.has_key?(tables, "fvar"), do: raise(ArgumentError, "use a static TrueType font")
-    _outlines = Map.fetch!(tables, "glyf")
+    validate_tables!(tables)
     units = u16(tables["head"], 18)
+    if units == 0, do: raise(ArgumentError, "invalid TrueType units per em")
     scale = fn value -> round(value * 1000 / units) end
-    os2 = Map.fetch!(tables, "OS/2")
+    os2 = tables["OS/2"]
 
     if (u16(os2, 8) &&& 0x0202) != 0,
       do: raise(ArgumentError, "font embedding is restricted by its fsType flags")
 
     ascent = scale.(i16(tables["hhea"], 4))
     cap = if u16(os2, 0) >= 2, do: scale.(i16(os2, 88)), else: ascent
-    post = Map.fetch!(tables, "post")
+    post = tables["post"]
     <<_::32, angle::signed-32, _::binary>> = post
     flags = 32 + if(u32(post, 12) != 0, do: 1, else: 0) + if(angle != 0, do: 64, else: 0)
 
@@ -45,13 +46,43 @@ defmodule Scribex.TrueType do
       angle: angle / 65_536,
       box: Enum.map([36, 38, 40, 42], &scale.(i16(tables["head"], &1)))
     }
-  rescue
-    # Keep input bytes out of the public exception stacktrace.
-    # credo:disable-for-next-line Credo.Check.Warning.RaiseInsideRescue
-    KeyError -> raise ArgumentError, "missing required TrueType table"
   end
 
   def parse!(_), do: raise(ArgumentError, "expected a standalone static TrueType (.ttf) font")
+
+  # Check the fixed fields used by both layout and deferred subsetting.
+  defp validate_tables!(tables) do
+    for {tag, size} <- [
+          {"head", 54},
+          {"hhea", 36},
+          {"maxp", 6},
+          {"OS/2", 10},
+          {"name", 6},
+          {"post", 32},
+          {"cmap", 4},
+          {"glyf", 0}
+        ] do
+      require_table!(tables, tag, size)
+    end
+
+    glyphs = u16(tables["maxp"], 4)
+    metrics = u16(tables["hhea"], 34)
+    if metrics == 0 or metrics > glyphs, do: raise(ArgumentError, "invalid TrueType metric count")
+    require_table!(tables, "hmtx", 4 * metrics + 2 * (glyphs - metrics))
+
+    case u16(tables["head"], 50) do
+      0 -> require_table!(tables, "loca", 2 * (glyphs + 1))
+      1 -> require_table!(tables, "loca", 4 * (glyphs + 1))
+      _ -> raise ArgumentError, "invalid TrueType loca format"
+    end
+  end
+
+  defp require_table!(tables, tag, size) do
+    case tables[tag] do
+      bytes when byte_size(bytes) >= size -> :ok
+      _ -> raise ArgumentError, "missing or truncated TrueType #{tag} table"
+    end
+  end
 
   defp postscript_name(table) do
     <<_::16, count::16, strings::16, records::binary>> = table
@@ -59,8 +90,8 @@ defmodule Scribex.TrueType do
     name =
       Enum.find_value(
         for(
-          <<p::16, _::16, _::16, 6::16, len::16, pos::16 <- binary_part(records, 0, count * 12)>>,
-          do: {p, binary_part(table, strings + pos, len)}
+          <<p::16, _::16, _::16, 6::16, len::16, pos::16 <- slice(records, 0, count * 12)>>,
+          do: {p, slice(table, strings + pos, len)}
         ),
         fn {platform, bytes} ->
           value =
@@ -76,10 +107,11 @@ defmodule Scribex.TrueType do
   end
 
   defp cmap(table) do
+    if u16(table, 0) != 0, do: raise(ArgumentError, "invalid TrueType cmap version")
     <<0::16, count::16, records::binary>> = table
 
     candidates =
-      for <<p::16, enc::16, offset::32 <- binary_part(records, 0, count * 8)>>,
+      for <<p::16, enc::16, offset::32 <- slice(records, 0, count * 8)>>,
           p == 0 or (p == 3 and enc in [1, 10]),
           format = u16(table, offset),
           format in [4, 12],
@@ -87,12 +119,22 @@ defmodule Scribex.TrueType do
 
     case Enum.max(candidates, fn -> nil end) do
       {12, pos} ->
-        sub = binary_part(table, pos, u32(table, pos + 4))
-        {12, u32(sub, 12), sub}
+        sub = slice(table, pos, u32(table, pos + 4))
+        groups = u32(sub, 12)
+
+        if 16 + 12 * groups > byte_size(sub),
+          do: raise(ArgumentError, "truncated TrueType cmap groups")
+
+        {12, groups, sub}
 
       {4, pos} ->
-        sub = binary_part(table, pos, u16(table, pos + 2))
-        {4, div(u16(sub, 6), 2), sub}
+        sub = slice(table, pos, u16(table, pos + 2))
+        twice = u16(sub, 6)
+
+        if twice == 0 or rem(twice, 2) != 0 or 16 + 4 * twice > byte_size(sub),
+          do: raise(ArgumentError, "invalid TrueType cmap segments")
+
+        {4, div(twice, 2), sub}
 
       nil ->
         raise ArgumentError, "font needs a Unicode cmap in format 4 or 12"
@@ -194,11 +236,14 @@ defmodule Scribex.TrueType do
       else: lower_bound(mid + 1, right, predicate)
   end
 
-  defp u16(bin, pos), do: :binary.decode_unsigned(binary_part(bin, pos, 2))
-  defp u32(bin, pos), do: :binary.decode_unsigned(binary_part(bin, pos, 4))
+  defp slice(bin, pos, size) when pos + size <= byte_size(bin), do: binary_part(bin, pos, size)
+  defp slice(_, _, _), do: raise(ArgumentError, "invalid TrueType table offset or length")
+
+  defp u16(bin, pos), do: :binary.decode_unsigned(slice(bin, pos, 2))
+  defp u32(bin, pos), do: :binary.decode_unsigned(slice(bin, pos, 4))
 
   defp i16(bin, pos) do
-    <<value::signed-16>> = binary_part(bin, pos, 2)
+    <<value::signed-16>> = slice(bin, pos, 2)
     value
   end
 end

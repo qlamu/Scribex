@@ -87,6 +87,23 @@ defmodule Scribex.PNGTest do
     end
   end
 
+  test "chunk lengths and extreme dimensions are checked before building pixel rows" do
+    valid = png(1, 1, 8, 0, <<0, 1>>)
+    oversized = :binary.replace(valid, <<1::32, "IDAT">>, <<0xFFFFFFFF::32, "IDAT">>)
+
+    for {invalid, reason} <- [
+          {oversized, ~r/incomplete PNG chunk/},
+          {png(0, 1, 8, 0, <<>>), ~r/PNG header/},
+          {png(1, 0x80000000, 8, 0, <<>>), ~r/PNG header/},
+          {png(0x7FFFFFFF, 1, 16, 6, <<>>), ~r/incomplete PNG scanlines/},
+          {png(1, 0x7FFFFFFF, 1, 0, <<>>), ~r/incomplete PNG scanlines/},
+          {png(1, 1, 8, 0, :binary.copy(<<0>>, 65_536)), ~r/exceeds declared dimensions/},
+          {png(1, 1, 8, 0, <<0, 1>>, [{"tRNS", <<0::32>>}]), ~r/PNG transparent color/}
+        ] do
+      assert_raise ArgumentError, reason, fn -> PDF.image(PDF.new(), 0, 0, invalid, 20) end
+    end
+  end
+
   @tag :reader
   @tag :tmp_dir
   test "both writers composite and reuse transparent PNGs", %{tmp_dir: dir} do

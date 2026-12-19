@@ -6,8 +6,9 @@ generate PDFs in pure Elixir with zero runtime dependencies.
 
 **Direct streaming is the next proposed feature.** Once a client has
 received the first bytes, a corrupt image on a later page can leave it
-with an incomplete PDF. Start by testing how both writers handle failures
-across page boundaries, then build the streaming API.
+with an incomplete PDF. The [writer tests](test/writer_matrix_test.exs)
+now cover failures across page boundaries and compare successful reports
+from both existing writers. Reuse those cases for direct streaming.
 
 These are proposals, with no release dates or version numbers assigned.
 See the [changelog](CHANGELOG.md) for what shipped through 1.14.0, the
@@ -16,25 +17,7 @@ for working examples, and [AGENTS.md](AGENTS.md) for verification guidelines.
 
 ## Next
 
-### 1. Test malformed inputs and combinations of writer options
-
-- Extend the existing [PNG](test/png_test.exs), [SVG](test/svg_test.exs) and
-  [OpenType](test/open_type_test.exs) cases with a small, reproducible corpus
-  covering JPEG and TrueType too. Truncate fixtures, corrupt lengths and
-  offsets, and vary dimensions and nesting around the supported limits.
-  Rejected inputs should raise an actionable `ArgumentError` without
-  excessive allocation. Keep the smallest example of each failure.
-- Generate small multi-page reports for both writers. Cover ordinary and
-  tagged output, [PDF/A-2b](README.md#archival-pdfs) with and without tags,
-  and [PDF/UA-1](README.md#accessible-forms). Vary OpenType shaping and page
-  breaks. Check that incompatible profiles still fail and that a bad input
-  after a page flush leaves the original destination intact.
-- Run [libqpdf checks](test/check_pdfs.py) on successful files. Compare text,
-  reading order and representative rendered pages across writers. Use
-  veraPDF for profile fixtures. Start with fixed cases in CI and add
-  seeded generation with StreamData as a test-only dependency if useful.
-
-### 2. Stream directly to Phoenix and object storage
+### Stream directly to Phoenix and object storage
 
 The [Phoenix example](README.md#serving-pdfs-with-phoenix) serves a finished
 file. For large downloads, prototype a synchronous callback that accepts

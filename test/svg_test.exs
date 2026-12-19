@@ -122,6 +122,24 @@ defmodule Scribex.SVGTest do
     end
   end
 
+  test "closed groups and viewBox dimensions at the supported limits" do
+    nested = fn n -> svg(String.duplicate("<g>", n) <> String.duplicate("</g>", n)) end
+    box = fn width -> "<svg viewBox='0 0 #{width} 1'/>" end
+
+    for data <- [nested.(11), box.("0.00001"), box.("1000000")] do
+      assert PDF.svg(PDF.new(), 0, 0, data, 10) |> PDF.render() =~ "%PDF"
+    end
+
+    for {data, reason} <- [
+          {nested.(12), ~r/12 levels/},
+          {box.("0.000009"), ~r/viewBox/},
+          {box.("1000001"), ~r/SVG number/},
+          {binary_part(@icon, 0, byte_size(@icon) - 2), ~r/SVG closing tag/}
+        ] do
+      assert_raise ArgumentError, reason, fn -> PDF.svg(PDF.new(), 0, 0, data, 10) end
+    end
+  end
+
   test "input bounds and invalid options raise ArgumentError" do
     for {data, reason} <- [
           {:binary.copy("x", 262_145), ~r/256 KiB/},

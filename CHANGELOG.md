@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- Invalid TrueType table lengths, metric counts and glyph offsets now raise
+  `ArgumentError` with font-specific messages. Registration catches malformed
+  tables earlier. Subsetting still checks individual glyph offsets at write time.
+- Fixed truncated JPEG frames that could consume the end marker as component
+  data. Avoided repeated copying of JPEG marker padding and unnecessary
+  allocation for malformed PNG transparency keys.
+
 ## 1.14.0
 
 - Tagged PDFs now connect links, sticky notes, text fields and checkboxes to

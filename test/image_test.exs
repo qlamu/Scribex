@@ -52,6 +52,31 @@ defmodule Scribex.ImageTest do
              render(height: 20, fit: :cover, radius: 10.0)
   end
 
+  test "JPEG marker fill, frame dimensions and truncated segments" do
+    <<0xFF, 0xD8, rest::binary>> = @jpeg
+    padded = <<0xFF, 0xD8>> <> :binary.copy(<<0xFF>>, 4096) <> rest
+    assert Scribex.JPEG.info!(padded) == Scribex.JPEG.info!(@jpeg)
+
+    # A grayscale frame has exactly three component bytes after the count.
+    frame = fn h, w, component ->
+      <<0xFF, 0xD8, 0xFF, 0xC0, 11::16, 8, h::16, w::16, 1, component::binary, 0xFF, 0xD9>>
+    end
+
+    component = <<1, 0x11, 0>>
+    assert %{width: 65_535, height: 1} = Scribex.JPEG.info!(frame.(1, 65_535, component))
+
+    for invalid <- [
+          binary_part(@jpeg, 0, byte_size(@jpeg) - 1),
+          <<0xFF, 0xD8, 0xFF, 0xE0, 1::16, 0xFF, 0xD9>>,
+          <<0xFF, 0xD8, 0xFF, 0xE0, 65_535::16, 0xFF, 0xD9>>,
+          frame.(0, 1, component),
+          frame.(1, 0, component),
+          frame.(1, 1, <<1>>)
+        ] do
+      assert_raise ArgumentError, ~r/JPEG/, fn -> PDF.image(page(), 0, 0, invalid, 20) end
+    end
+  end
+
   test "invalid placement options raise before image decoding" do
     for opts <- [
           [height: 0],

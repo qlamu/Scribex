@@ -115,9 +115,10 @@ defmodule Scribex.PNG do
   end
 
   defp alpha_source!(_, depth, key, _, colors) do
+    if byte_size(key) != colors * 2, do: raise(ArgumentError, "invalid PNG transparent color")
     samples = for <<v::16 <- key>>, do: v
 
-    unless byte_size(key) == colors * 2 and Enum.all?(samples, &(&1 < 1 <<< depth)),
+    unless Enum.all?(samples, &(&1 < 1 <<< depth)),
       do: raise(ArgumentError, "invalid PNG transparent color")
 
     {:key, Enum.reduce(samples, 0, fn v, n -> (n <<< depth) + v end)}

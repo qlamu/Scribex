@@ -6,12 +6,14 @@ defmodule Scribex.JPEG do
     unless byte_size(data) >= 2 and binary_part(data, byte_size(data) - 2, 2) == <<0xFF, 0xD9>>,
       do: raise(ArgumentError, "incomplete JPEG")
 
-    frame(data)
+    # A truncated frame must not consume the end marker as component data.
+    frame(binary_part(data, 0, byte_size(data) - 2))
   end
 
   def info!(_), do: raise(ArgumentError, "expected JPEG image bytes")
 
-  defp frame(<<0xFF, 0xFF, rest::binary>>), do: frame(<<0xFF, rest::binary>>)
+  defp frame(<<0xFF, 0xFF, _::binary>> = data),
+    do: frame(binary_part(data, 1, byte_size(data) - 1))
 
   defp frame(<<0xFF, marker, length::16, rest::binary>>)
        when length >= 2 and length - 2 <= byte_size(rest) do

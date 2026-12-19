@@ -74,6 +74,19 @@ defmodule Scribex.OpenTypeTest do
     end
   end
 
+  test "layout offsets must point inside the GSUB or GPOS table" do
+    tables = TrueType.parse!(@arabic).tables
+
+    for tag <- ["GSUB", "GPOS"], index <- [4, 6, 8], offset <- [0, byte_size(tables[tag])] do
+      <<prefix::binary-size(^index), _::16, tail::binary>> = tables[tag]
+      bad = :binary.replace(@arabic, tables[tag], <<prefix::binary, offset::16, tail::binary>>)
+
+      assert_raise ArgumentError, ~r/OpenType layout table/, fn ->
+        PDF.register_font(PDF.new(), :bad, bad, shaping: :opentype)
+      end
+    end
+  end
+
   @tag :reader
   @tag :tmp_dir
   test "full and subset outlines, extraction, wrapping and page breaks in both writers", %{
