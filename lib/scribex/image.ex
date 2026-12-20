@@ -21,7 +21,7 @@ defmodule Scribex.Image do
           {image, doc.images}
 
         :error ->
-          image = Map.put(image_info!(bytes), :tag, "Im#{map_size(doc.images) + 1}")
+          image = Map.put(image_info!(bytes, doc.pdfa), :tag, "Im#{map_size(doc.images) + 1}")
           {image, Map.put(doc.images, bytes, image)}
       end
 
@@ -130,12 +130,18 @@ defmodule Scribex.Image do
   defp clip(_, {:rect, _, _, _, _}, :contain), do: []
   defp clip(doc, outline, _), do: [Graphics.path(doc, outline), "W n "]
 
-  defp image_info!(<<137, "PNG\r\n", 26, 10, _::binary>> = bytes), do: PNG.info!(bytes)
+  defp image_info!(<<137, "PNG\r\n", 26, 10, _::binary>> = bytes, _), do: PNG.info!(bytes)
 
-  defp image_info!(<<0xFF, 0xD8, _::binary>> = bytes) do
+  defp image_info!(<<0xFF, 0xD8, _::binary>> = bytes, pdfa) do
     info = JPEG.info!(bytes)
+
+    if pdfa && info.space == "DeviceCMYK" do
+      raise ArgumentError,
+            "PDF/A uses an sRGB output intent. Convert CMYK or YCCK JPEGs to sRGB first"
+    end
+
     Map.merge(info, %{space: "/" <> info.space, data: bytes, filter: "/DCTDecode", mask: nil})
   end
 
-  defp image_info!(_), do: raise(ArgumentError, "expected JPEG or PNG image bytes")
+  defp image_info!(_, _), do: raise(ArgumentError, "expected JPEG or PNG image bytes")
 end

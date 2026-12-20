@@ -47,8 +47,11 @@ speech.
 
 ## Longer-term design work
 
-- **Images.** Evaluate CMYK JPEGs with Adobe
-  APP14 fixtures and color checks before allowing them in archival output.
+- **Images.** Both writers now support [Adobe CMYK and YCCK JPEGs](README.md#fitting-and-cropping-images)
+  outside PDF/A. The [reader check](test/read_cmyk.py) compares both APP14
+  transforms with eight DeviceCMYK reference colors. In tests with the
+  current sRGB output intent, veraPDF rejected DeviceCMYK in PDF/A-2b and
+  PDF/A-3b. Evaluate ICC-based CMYK color spaces before enabling archival use.
 - **SVG.** Extend the [supported subset](README.md#supported-svg-subset)
   with dashed strokes, then local definitions for clipping and gradients.
   Bound reference expansion, reject cycles and keep external resources

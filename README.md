@@ -208,7 +208,8 @@ mix run examples/invoice.exs print.pdf print
 - Positioned drawing uses points measured from the top left. `text/5` uses a baseline, `rect/6` and `image/5` use the top-left corner, and `circle/5` uses a center and radius. `polygon/3` joins three or more vertices in order and closes the last edge. Use `measure/3` to obtain the advance used for text placement.
 - Circles, polygons, and rectangles accept `:fill`, `:stroke`, and `:line_width`. A fill by itself paints only the interior. Add `dash: {on, off}` to any outline or to `line/6` for repeating dashes measured in points. Colors accept hex strings or `{red, green, blue}` tuples with integer channels from 0 to 255.
 - `image(doc, x, y, image_bytes, width)` accepts JPEG or PNG bytes and preserves the aspect ratio. By default it displays pixels as stored. For example, `PDF.image(doc, 48, 48, File.read!("logo.png"), 96)` places a 96-point-wide logo. Reusing identical bytes across pages or in a repeating header shares one image and its transparency mask.
-- PNGs can be grayscale, RGB, or indexed, including Adam7-interlaced images. Alpha channels, palette transparency, and transparent color keys blend against the underlying page. The writer compares color keys at the source precision and scales 16-bit samples to 8 bits for PDF 1.4. Animated PNGs use the default image. JPEGs retain their original 8-bit grayscale or RGB data.
+- PNGs can be grayscale, RGB, or indexed, including Adam7-interlaced images. Alpha channels, palette transparency, and transparent color keys blend against the underlying page. The writer compares color keys at the source precision and scales 16-bit samples to 8 bits for PDF 1.4. Animated PNGs use the default image.
+- JPEGs retain their original compressed bytes. Scribex supports 8-bit grayscale, RGB and Adobe-style CMYK or YCCK. Four-component images must have one Adobe APP14 marker before the first scan with transform 0 (CMYK) or 2 (YCCK). Scribex assumes inverted ink samples and uses DeviceCMYK. It does not apply embedded ICC profiles, so colors can vary by viewer and printer.
 - `add_page/1` forces a page break. Use `add_page/2` to change the size, orientation or margins of the next page and its continuations.
 
 ### Fitting and cropping images
@@ -245,6 +246,8 @@ The option also works with width alone. Scribex reads the primary image's orient
 Images leave the cursor in place. Use `flow_block/3` to reserve space in flowing content. Both writers share one embedded image across orientations and crops. **Cropping only hides pixels.** JPEGs retain their original bytes, including EXIF metadata. Remove sensitive content and metadata before embedding.
 
 Run `mix run examples/images.exs images.pdf` to compare the full banner with left and right crops. Add a photo with `mix run examples/images.exs images.pdf photo.jpg` for a second page showing the stored and oriented views and two crops.
+
+To try CMYK from the repository root, run `mix run examples/images.exs images.pdf test/fixtures/cmyk.jpg`. The top row of the full swatch shows white, cyan, magenta and yellow. The bottom row shows black, red, green and blue. Use `test/fixtures/ycck.jpg` to compare the same colors encoded as YCCK.
 
 ### SVG logos and icons
 
@@ -777,7 +780,7 @@ end)
 ```
 
 - **Fonts** must be embedded. Use registered static TrueType faces for every printed character, including labels, fallback text, headers and generated contents. Subsetting is supported. A built-in font used anywhere raises `ArgumentError` at finalization.
-- **Color** uses a shared sRGB output intent. Prepare RGB artwork in sRGB before embedding it. Scribex supports grayscale and transparency and performs no color conversion. The bundled `assets/sRGB-v2-magic.icc` comes from Clinton Ingram’s [Compact ICC Profiles](https://github.com/saucecontrol/Compact-ICC-Profiles) (CC0 1.0).
+- **Color** uses a shared sRGB output intent. Prepare RGB artwork in sRGB before embedding it. Both PDF/A profiles reject CMYK and YCCK JPEGs. Convert them to sRGB first. Scribex supports grayscale and transparency and performs no color conversion. The bundled `assets/sRGB-v2-magic.icc` comes from Clinton Ingram’s [Compact ICC Profiles](https://github.com/saucecontrol/Compact-ICC-Profiles) (CC0 1.0).
 - **Metadata** includes the profile identification in UTF-8 XMP. The title and author appear in both XMP and the PDF information dictionary. Supply XML-compatible text. A deterministic trailer ID covers the serialized objects, including pages already flushed to disk.
 - **Limits** include page dimensions from 3 to 14,400 points, 28 levels of graphics state nesting and 32,767 bytes per encoded string or text run. Links and bookmarks work in both writers. Both archival profiles reject form fields and notes. PDF/A-2b also rejects attachments.
 

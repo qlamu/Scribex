@@ -1,5 +1,8 @@
 # mix run examples/images.exs images.pdf
 # mix run examples/images.exs images.pdf photo.jpg
+# From the repository root, try an Adobe CMYK or YCCK swatch as the photo.
+# mix run examples/images.exs images.pdf test/fixtures/cmyk.jpg
+# mix run examples/images.exs images.pdf test/fixtures/ycck.jpg
 alias Scribex, as: PDF
 
 banner = File.read!(Path.expand("../assets/scribex.png", __DIR__))

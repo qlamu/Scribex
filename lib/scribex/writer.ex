@@ -217,6 +217,8 @@ defmodule Scribex.Writer do
       space,
       " /BitsPerComponent 8 /Filter ",
       image.filter,
+      # DCTDecode reads the Adobe transform from APP14. Invert all four ink channels.
+      if(space == "/DeviceCMYK", do: " /Decode [1 0 1 0 1 0 1 0]", else: []),
       mask
     ]
 

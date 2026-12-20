@@ -1066,6 +1066,12 @@ defmodule Scribex do
   PNG transparency is preserved. The complete image is embedded once and
   shared across orientations and crops. JPEG bytes retain their metadata.
 
+  JPEGs may use 8-bit grayscale or RGB. Four-component JPEGs must use
+  Adobe's inverted samples and have one Adobe APP14 marker before the
+  first scan, with transform 0 (CMYK) or 2 (YCCK). Scribex embeds these
+  as DeviceCMYK without profile conversion. For PDF/A, convert them to
+  sRGB before placement.
+
       iex> bytes = File.read!("assets/scribex.png")
       iex> doc = Scribex.new()
       iex> opts = [exif_orientation: true, height: 120, fit: :cover, radius: 12]

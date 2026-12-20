@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Both writers now embed 8-bit Adobe CMYK and YCCK JPEGs with `image/5`
+  and `image/6`. Four-component images need a single Adobe APP14 marker
+  with transform 0 or 2. PDF/A still requires conversion to sRGB first.
 - Extended the optional accessibility check with `--both` to test both
   writers, including reverse tab order and simulated announcements after
   reopening saved forms. Each run includes a native screen reader worksheet
