@@ -555,6 +555,23 @@ doc =
 
 Use the same font, fallback, script, kerning and spacing options in `measure/3` and `text/5`. For mixed styles, pass the spans and paragraph options to `measure_paragraph/3`.
 
+### Hyphenation
+
+Set `hyphenation: "en-US"` on a paragraph, table, cell or theme style to enable US English patterns. The shorter `"en"` selects the same patterns. Both tags are case-insensitive. Hyphenation defaults to `false` and is independent of the document's `:lang`. Use `hyphenation: false` on a cell to override a table style.
+
+```elixir
+doc = Scribex.new()
+opts = [font: :courier, size: 10, leading: 12, width: 54, hyphenation: "en-US"]
+%{height: 24, line_count: 2} = Scribex.measure_paragraph(doc, "An extraordinary", opts)
+Scribex.paragraph(doc, "An extraordinary", opts)
+```
+
+The first line ends in `An extra-` and the second reads `ordinary`. The same wrapping applies in columns and across inline spans. The hyphen uses the preceding letter's style, including tracking and links. Its width counts toward the line limit. A printed hyphen can appear in copied or extracted text. Words that fit stay intact.
+
+The patterns apply to words of 5–64 ASCII letters separated by spaces, with optional surrounding quotes, brackets or common punctuation. Mixed identifiers, URLs and words with accented letters keep the existing wrapping rules. When no allowed break fits or the font and fallbacks lack a hyphen, Scribex can still split an overlong word at a grapheme boundary. Other language tags raise `ArgumentError`.
+
+Run `mix run examples/hyphenation.exs hyphenation.pdf` to compare the same passage in two narrow columns.
+
 ### Internal links, bookmarks and contents
 
 Give a paragraph or table heading an `:id` and link to it from any span with `link: "#shipments"` or `link: {:dest, "shipments"}`. The destination follows the first line through automatic page breaks. For a table, this includes the space needed by the column labels and first row.
@@ -615,7 +632,7 @@ PDF.table(doc, columns, rows,
 
 Numeric widths are fixed points including padding. `:auto` sizes a column from its label, totals and the first 50 groups of body rows. Each ordinary row forms one group. Row spans join adjacent rows into a group. Scribex samples single-column cells, shrinks automatic widths when needed, then divides the remaining space among `{:flex, weight}` columns by weight, allowing for minimum glyph widths. Later rows wrap to these widths. A column must accommodate each glyph and its padding.
 
-Wrap a value or a list of styled spans in `{value, options}` to set `:font`, `:color`, `:align`, `:valign` (`:top`, `:middle`, `:bottom`), `:background` or `:padding`. A cell background overrides the stripe. Use positive integer `:colspan` and `:rowspan` values and omit the cells they cover. Body rows joined by a span stay together when possible. Oversized groups continue under repeated labels, retaining the original stripe colors.
+Wrap a value or a list of styled spans in `{value, options}` to set `:font`, `:color`, `:align`, `:hyphenation`, `:valign` (`:top`, `:middle`, `:bottom`), `:background` or `:padding`. A cell background overrides the stripe. Use positive integer `:colspan` and `:rowspan` values and omit the cells they cover. Body rows joined by a span stay together when possible. Oversized groups continue under repeated labels, retaining the original stripe colors.
 
 Choose `:horizontal` (default), `:vertical`, `:all` or `:none` for `:borders`. Use `footer: [{"Total", colspan: 3}, "18 €"]` for one total, or `:footer_rows` for several. Totals appear once, with the final body row when they fit together. Set `:footer_fill` and `:footer_font` to style them.
 
@@ -1231,5 +1248,7 @@ Source links default to the matching Git tag. To build and check docs against a 
 Pushing a version tag such as `v1.15.0` publishes that release to Hex. The [release workflow](.github/workflows/release.yml) checks that the tagged commit is on `main` and that the version matches `mix.exs`, the changelog and the Hex installation snippets in the README and website. It then runs the full test workflow and publishes the package and documentation with the `HEX_API_KEY` secret from the `hex` GitHub environment. A failed check publishes nothing. Hex refuses to overwrite a version that is already published.
 
 ## License
+
+The bundled [US English hyphenation patterns](https://github.com/hyphenation/tex-hyphen/blob/master/hyph-utf8/tex/generic/hyph-utf8/patterns/tex/hyph-en-us.tex) are copyright © 1990, 2004, 2005 Gerard D.C. Kuiken. The original copyright and permission notice are preserved in `assets/hyph-en-us.tex`. Scribex compiles the patterns and exceptions into the library for offline use.
 
 Scribex is available under the [MIT license](LICENSE). Built-in kerning data is derived from `@pdf-lib/standard-fonts`. Its copyright and license notice are preserved in `lib/scribex/kerning.ex`.

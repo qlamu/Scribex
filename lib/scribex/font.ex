@@ -109,6 +109,16 @@ defmodule Scribex.Font do
   def source({_, text}), do: text
   def source(cp), do: <<cp::utf8>>
 
+  # A discretionary break must not require a glyph the font lacks.
+  def hyphen(style) do
+    Enum.find_value([{style.key, style.font} | style.fallback], fn {key, font} ->
+      case glyph(font, ?-) do
+        nil -> nil
+        {id, width} -> {?-, {%{style | key: key, font: font}, id, width}, width * style.scale}
+      end
+    end)
+  end
+
   defp resolve(cp, _, _) when is_integer(cp) and (cp < 32 or cp in 127..159), do: missing!(cp)
 
   defp resolve(cp, style, fallback) do

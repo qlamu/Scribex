@@ -57,9 +57,11 @@ speech.
   Both fills and strokes support varying opacity between stops.
   The [reader check](test/read_svg_gradients.py) verifies blending over
   different backgrounds, including inside reusable components.
-- **Text layout.** Try language-specific hyphenation with licensed patterns.
-  Keep measurement, wrapping and rendering consistent in paragraphs, tables
-  and columns. Expand bidirectional layout and the [OpenType prototype](README.md#opentype-shaping-prototype)
+- **Text layout.** [US English hyphenation](README.md#hyphenation) now uses
+  licensed patterns and exceptions for paragraphs, tables and columns.
+  The [example](examples/hyphenation.exs) compares line counts and wrapping.
+  Check licenses and word boundaries before adding more languages.
+  Expand bidirectional layout and the [OpenType prototype](README.md#opentype-shaping-prototype)
   with HarfBuzz fixtures for more substitutions, positioning and complex
   clusters. Check Unicode extraction and line breaks. Evaluate CFF outlines
   and variable TrueType fonts separately from shaping.

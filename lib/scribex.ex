@@ -771,6 +771,15 @@ defmodule Scribex do
   Fallback prefers a single font for a whole grapheme, trying NFC first
   and then canonical decomposition. Wrapping and tracking leave graphemes intact.
 
+  Set `hyphenation: "en-US"` (or `"en"`) to allow US English breaks in
+  words of 5–64 ASCII letters. The default is `false`. This applies across
+  inline spans. Only selected breaks insert a visible hyphen, which can
+  appear in extracted text. See [hyphenation](readme.html#hyphenation).
+
+      iex> opts = [width: 54, font: :courier, size: 10, leading: 12, hyphenation: "en-US"]
+      iex> Scribex.measure_paragraph(Scribex.new(), "An extraordinary", opts)
+      %{height: 24, line_count: 2}
+
   Set `:direction` to `:auto` for the first strong letter's direction, or
   choose `:ltr` or `:rtl`. All three reorder mixed Latin, Hebrew and Arabic
   runs after wrapping. The default `:logical` preserves logical order without
@@ -1168,8 +1177,9 @@ defmodule Scribex do
   Cells wrap, headers repeat and rows stay together if they fit on a fresh
   page. Taller rows continue across pages. Accepts `:font`, `:size`, `:leading`,
   `:color`, `:align`, `:header_font`, `:header_fill` and `:padding`. Cells can
-  contain the same styled spans as a paragraph. Set `:direction` on the table
-  or override it per cell. Column order stays fixed.
+  contain the same styled spans as a paragraph. Set `:direction` and
+  `:hyphenation` on the table or override them per cell. Column order stays
+  fixed. See `paragraph/3` for supported hyphenation settings.
   Use `:style` on the table or its heading to select a theme style. Header
   and footer font defaults and white header text still apply. Padding can
   be a named theme gap. Use palette names anywhere a color is accepted.
@@ -1191,8 +1201,8 @@ defmodule Scribex do
   Pass a `t:cell_style/0` callback as `:cell_style`. It receives the unwrapped
   value and one-based body row and column numbers once per supplied body cell,
   before measuring. Spans use their starting column. Return a keyword list
-  with any of `:font`, `:color`, `:background`, `:padding`, `:align`, `:direction`
-  or `:valign`, or `[]` for no changes. Explicit cell options take precedence.
+  with any of `:font`, `:color`, `:background`, `:padding`, `:align`, `:direction`,
+  `:hyphenation` or `:valign`, or `[]` for no changes. Explicit cell options take precedence.
 
   Wrap a cell as `{value, options}` for `:font`, `:color`, `:background`, `:padding`, `:align`,
   `:valign` (top, middle, bottom), `:colspan` or `:rowspan`. Omit covered cells.

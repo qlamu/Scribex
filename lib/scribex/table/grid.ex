@@ -2,7 +2,7 @@ defmodule Scribex.Table.Grid do
   @moduledoc false
   alias Scribex.{Bidi, Debug, Font, Layout, TextLayout, Theme}
 
-  @styles [:font, :color, :padding, :background, :align, :direction, :valign]
+  @styles [:font, :color, :padding, :background, :align, :direction, :hyphenation, :valign]
 
   @nested_limit 1_000
   @table_options [
@@ -276,6 +276,8 @@ defmodule Scribex.Table.Grid do
       style: %{
         style
         | align: alignment!(Keyword.get(opts, :align, align)),
+          hyphenation:
+            Scribex.Hyphenation.language!(Keyword.get(opts, :hyphenation, style.hyphenation)),
           direction: Bidi.direction!(Keyword.get(opts, :direction, style.direction))
       },
       padding: padding,

@@ -6,6 +6,7 @@ defmodule Scribex.Layout do
     Debug,
     Font,
     Graphics,
+    Hyphenation,
     InlineText,
     Navigation,
     Page,
@@ -92,6 +93,7 @@ defmodule Scribex.Layout do
     Typography.style(doc, opts, %{
       key: font,
       fallback: [],
+      hyphenation: Hyphenation.language!(Keyword.get(opts, :hyphenation, false)),
       direction: Bidi.direction!(Keyword.get(opts, :direction, :logical)),
       kerning: false,
       spacing: 0,
@@ -126,17 +128,19 @@ defmodule Scribex.Layout do
     text
     |> Font.lines()
     |> Enum.flat_map(fn line ->
-      wrap_line(TextLayout.prepare(line, style.direction, style), max_units, style.align)
+      wrap_line(TextLayout.prepare(line, style.direction, style), max_units, style)
     end)
   end
 
-  def wrap_glyphs(glyphs, max_units), do: wrap_line({nil, glyphs}, max_units, :left)
+  def wrap_glyphs(glyphs, max_units),
+    do: wrap_line({nil, glyphs}, max_units, %{align: :left, hyphenation: false})
 
-  defp wrap_line({base, glyphs}, max_units, align) do
+  defp wrap_line({base, glyphs}, max_units, style) do
+    glyphs = if style.hyphenation, do: Hyphenation.mark(glyphs, style.hyphenation), else: glyphs
     [first | rest] = wrap(glyphs, max_units, [], 0, nil)
     lines = [first | trim_blank_continuations(rest)]
     lines = if is_nil(base), do: lines, else: Enum.map(lines, &TextLayout.visual(&1, base))
-    if align == :justify, do: Typography.justify(lines, max_units), else: lines
+    if style.align == :justify, do: Typography.justify(lines, max_units), else: lines
   end
 
   # A soft wrap can leave ordinary spaces beyond the last visible glyph.
@@ -150,9 +154,28 @@ defmodule Scribex.Layout do
     |> Enum.reverse()
   end
 
-  # A break remembers the line and input suffix at the last ordinary space.
+  # A break remembers the line and input suffix at the last fitting opportunity.
   # NBSP has an advance like any other glyph and is never a preferred break.
   defp wrap([], _, rev, _, _), do: [Enum.reverse(rev)]
+
+  # A candidate affects neither the current line nor its kerning unless a
+  # later overflow actually selects it. Its own advance must fit as well.
+  defp wrap([:hyphen | rest], limit, [_] = rev, used, break),
+    do: wrap(rest, limit, rev, used, break)
+
+  defp wrap([:hyphen | rest], limit, [prev | _] = rev, used, break) do
+    candidate =
+      case Hyphenation.hyphen(prev) do
+        nil ->
+          break
+
+        {_, _, width} = mark ->
+          {adjusted, delta} = TextLayout.adjust(rev, mark)
+          if used + delta + width <= limit + 1.0e-8, do: {[mark | adjusted], rest}, else: break
+      end
+
+    wrap(rest, limit, rev, used, candidate)
+  end
 
   defp wrap([{cp, _, w} = g | rest] = input, limit, rev, used, break) do
     {adjusted, delta} = TextLayout.adjust(rev, g)
@@ -484,7 +507,8 @@ defmodule Scribex.Layout do
       end)
     end)
     |> Stream.flat_map(fn {glyphs, ending} ->
-      lines = wrap_line(TextLayout.prepare(glyphs, base.direction), max_units, base.align)
+      lines = wrap_line(TextLayout.prepare(glyphs, base.direction), max_units, base)
+
       if ending == :page, do: lines ++ [:page_break], else: lines
     end)
   end

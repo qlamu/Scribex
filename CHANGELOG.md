@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Added opt-in US English hyphenation for paragraphs, columns and table cells.
+  Set `hyphenation: "en-US"` directly or in a theme style. Both writers and
+  `measure_paragraph/3` use the same break points and font metrics.
 - Added linear and radial SVG gradient strokes, including dashed outlines.
   Both fills and strokes interpolate `stop-opacity` between stops and combine
   it with `fill-opacity` or `stroke-opacity` in both PDF writers.

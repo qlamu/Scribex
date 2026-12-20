@@ -24,12 +24,12 @@ unless metadata =~ ~r/\{<<"requirements">>,\s*\[\]\}\./,
 :ok = :erl_tar.extract({:binary, contents}, [:compressed, cwd: String.to_charlist(dir)])
 
 examples =
-  ~w(dispatch page_layouts invoice resume journal certificate pass financial_report report images svg charts forms multilingual tagged debug advanced_tables shaping archive accessible multipart factur_x)
+  ~w(dispatch hyphenation page_layouts invoice resume journal certificate pass financial_report report images svg charts forms multilingual tagged debug advanced_tables shaping archive accessible multipart factur_x)
 
 scripts = Enum.map(examples, &"examples/#{&1}.exs")
 
 for path <-
-      ~w(LICENSE CHANGELOG.md README.md COOKBOOK.md assets/scribex.png assets/sRGB-v2-magic.icc examples/factur-x.xml examples/DejaVuSans-subset.ttf examples/DejaVuSans-LICENSE.txt examples/PirataOne-Regular.ttf examples/PirataOne-OFL.txt examples/NotoSansArabic-subset.ttf examples/NotoSansDevanagari-subset.ttf examples/Noto-OFL.txt mix.exs) ++
+      ~w(LICENSE CHANGELOG.md README.md COOKBOOK.md assets/scribex.png assets/sRGB-v2-magic.icc assets/hyph-en-us.tex examples/factur-x.xml examples/DejaVuSans-subset.ttf examples/DejaVuSans-LICENSE.txt examples/PirataOne-Regular.ttf examples/PirataOne-OFL.txt examples/NotoSansArabic-subset.ttf examples/NotoSansDevanagari-subset.ttf examples/Noto-OFL.txt mix.exs) ++
         scripts do
   unless File.regular?(Path.join(dir, path)), do: raise("missing package file #{path}")
 end
