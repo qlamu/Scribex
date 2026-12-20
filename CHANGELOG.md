@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- Extended the optional accessibility check with `--both` to test both
+  writers, including reverse tab order and simulated announcements after
+  reopening saved forms. Each run includes a native screen reader worksheet
+  and records browser results alongside optional veraPDF checks.
+
 ## 1.15.0
 
 - Added `exif_orientation: true` to `image/6` for JPEG and PNG rotations

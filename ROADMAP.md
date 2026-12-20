@@ -31,10 +31,19 @@ for working examples, and [AGENTS.md](AGENTS.md) for verification guidelines.
 
 ### Accessible forms in native readers
 
-Run the [keyboard checks](README.md#accessible-forms) in Safari with remote
-automation enabled. Pair the automated PDF/UA-1 checks with feedback from
-people using native screen readers. Record the reader, viewer and operating
-system versions alongside any missed labels, values or navigation steps.
+The [keyboard checks](README.md#accessible-forms) now generate both passes
+with `--both` and record simulated reading order, forward and reverse
+navigation and saved-value checks alongside PDF/UA-1 results.
+
+Both writers passed in Safari 27.2 on macOS 27.2.1 using PDF.js 6.5.438
+and Guidepup's virtual screen reader 0.33.0. Tab skipped the library hours
+link after the storage note. Option+Tab reached it in both PDFs.
+
+The remaining step is to collect feedback from people using native screen
+readers. Use the [worksheet](test/native_reader.md) copied beside each pair
+of PDFs to record reader, viewer and OS versions and any missed labels,
+values or navigation steps. Keep these observations separate from simulated
+speech.
 
 ## Longer-term design work
 

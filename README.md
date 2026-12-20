@@ -895,25 +895,25 @@ verapdf -f ua1 tmp/ua/pass.pdf
 mix test --include reader test/pdfua_test.exs
 ```
 
-For an optional keyboard and simulated screen-reader check, use Chrome, Node.js 22 or later, the website's PDF.js and Playwright packages, and Guidepup's virtual screen reader. The script opens the local pass, edits it by keyboard, then saves and reopens it in memory. Run without arguments for Chrome only.
+For an optional keyboard and simulated screen-reader check, use Chrome, Node.js 22 or later, the website's PDF.js and Playwright packages, and Guidepup's virtual screen reader. The script edits all six fields, checks forward and reverse tab order, then saves and reopens the pass in memory. It checks the saved field values, displayed controls and simulated announcements.
 
 ```sh
 npm ci --prefix website/wasm
 npm install --prefix tmp/ua --ignore-scripts @guidepup/virtual-screen-reader@0.33.0
 node website/wasm/node_modules/playwright-core/cli.js install firefox webkit
-node test/check_accessibility.mjs chromium firefox webkit
-mix run examples/accessible.exs tmp/ua/pass.pdf --stream
-node test/check_accessibility.mjs chromium firefox webkit
+node test/check_accessibility.mjs --both chromium firefox webkit
 ```
 
-For Safari on macOS, the native WebDriver check requires Safari's **Allow remote automation** setting and keyboard navigation through links with Tab. Playwright's WebKit is a separate check.
+With `--both`, each run creates a new directory under `tmp/ua` with `buffered.pdf`, `stream.pdf`, a `native_reader.md` worksheet and `checks.jsonl`. Each result records the writer, browser, OS, PDF.js and virtual reader versions, keyboard result and any failure. The script checks the original PDFs against PDF/UA-1 with veraPDF when available and records a skip otherwise. Without `--both`, it checks the existing `tmp/ua/pass.pdf`. Omitting browser names selects Chrome.
+
+For Safari on macOS, enable **Allow remote automation** in Safari's Developer settings. If Tab skips the library hours link and returns to the page, the check uses Shift+Tab to return to the storage note and tries Option+Tab. The result records the shortcut in `linkKey`. Playwright's WebKit is a separate check. Both use PDF.js and simulated speech.
 
 ```sh
 npm install --prefix tmp/ua --ignore-scripts selenium-webdriver@4.35.0
-node test/check_accessibility.mjs safari
+node test/check_accessibility.mjs --both safari
 ```
 
-Test with people using the target screen reader and PDF viewer as well. Ask them to read from the title through the visit instructions and complete these steps.
+For native screen-reader feedback, use a copy of the worksheet for each PDF and reader setup. Ask people using the target screen reader to open the PDF in their usual viewer, read from the title through the visit instructions and complete these steps with fictional entries.
 
 1. Tab through Full name and Email address. Type two lines into Access requests.
 2. Use arrow keys to change Visit time from Morning to Afternoon. Confirm both the group name and selected option are announced.
