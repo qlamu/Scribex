@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Added local SVG clipping paths and linear and radial gradient fills to
+  `svg/5` and `svg/6`. Both writers share PDF shading resources. References
+  are bounded and checked for missing definitions, type mismatches and cycles.
 - Added inherited `stroke-dasharray` and `stroke-dashoffset` to SVG shapes
   and paths, with signed offsets and up to 64 unitless lengths.
 - Both writers now embed 8-bit Adobe CMYK and YCCK JPEGs with `image/5`

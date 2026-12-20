@@ -633,30 +633,37 @@ defmodule Scribex.Layout do
   # Control point distance for a cubic approximation of a quarter circle.
   @quarter_circle 4 * (:math.sqrt(2) - 1) / 3
 
-  def ellipse_path(doc, x, y, rx, ry, start \\ :top) do
+  def ellipse_path(doc, x, y, rx, ry) do
+    path(doc, ellipse_commands(x, y, rx, ry, :top))
+  end
+
+  def ellipse_commands(x, y, rx, ry, start) do
     kx = rx * @quarter_circle
     ky = ry * @quarter_circle
-
-    top_right = cubic(doc, {x + kx, y - ry}, {x + rx, y - ky}, {x + rx, y})
+    top_right = {:curve_to, x + kx, y - ry, x + rx, y - ky, x + rx, y}
 
     rest = [
-      cubic(doc, {x + rx, y + ky}, {x + kx, y + ry}, {x, y + ry}),
-      cubic(doc, {x - kx, y + ry}, {x - rx, y + ky}, {x - rx, y}),
-      cubic(doc, {x - rx, y - ky}, {x - kx, y - ry}, {x, y - ry})
+      {:curve_to, x + rx, y + ky, x + kx, y + ry, x, y + ry},
+      {:curve_to, x - kx, y + ry, x - rx, y + ky, x - rx, y},
+      {:curve_to, x - rx, y - ky, x - kx, y - ry, x, y - ry}
     ]
 
     case start do
-      :top -> [point(doc, {x, y - ry}), "m ", top_right, rest, "h "]
-      :right -> [point(doc, {x + rx, y}), "m ", rest, top_right, "h "]
+      :top -> [{:move_to, x, y - ry}, top_right | rest] ++ [:close]
+      :right -> [{:move_to, x + rx, y} | rest] ++ [top_right, :close]
     end
   end
 
   def rounded_rect_path(doc, x, y, width, height, radius) do
+    path(doc, rounded_rect_commands(x, y, width, height, radius))
+  end
+
+  def rounded_rect_commands(x, y, width, height, radius) do
     right = x + width
     bottom = y + height
     inset = radius * (1 - @quarter_circle)
 
-    path(doc, [
+    [
       {:move_to, x + radius, y},
       {:line_to, right - radius, y},
       {:curve_to, right - inset, y, right, y + inset, right, y + radius},
@@ -667,7 +674,7 @@ defmodule Scribex.Layout do
       {:line_to, x, y + radius},
       {:curve_to, x, y + inset, x + inset, y, x + radius, y},
       :close
-    ])
+    ]
   end
 
   defp cubic(doc, control1, control2, endpoint),

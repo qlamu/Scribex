@@ -1098,8 +1098,11 @@ defmodule Scribex do
   Use `stroke-dasharray` for up to 64 unitless dash and gap lengths and
   `stroke-dashoffset` for a signed start offset. Both inherit from groups.
   Use `stroke-dasharray="none"` for a solid stroke.
+  Define `clipPath`, `linearGradient` and `radialGradient` inside a root
+  `defs` block. Use `clip-path="url(#window)"` on a group or shape and
+  `fill="url(#sky)"` for a gradient. References are local to this SVG.
   See the [SVG subset](readme.html#svg-logos-and-icons) for syntax and limits.
-  Unsupported features including text, CSS, arcs, references and embedded
+  Unsupported features including text, CSS, arcs, external references and embedded
   images raise `ArgumentError`. Input is limited to 256 KiB.
 
       iex> svg = ~s(<svg viewBox="0 0 24 24"><path fill="currentColor" d="M12 2L22 22H2Z"/></svg>)

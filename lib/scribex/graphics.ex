@@ -3,6 +3,11 @@ defmodule Scribex.Graphics do
   alias Scribex.Layout
 
   def transform(doc, opts, draw) do
+    scoped(doc, [numbers(matrix(opts, doc.height)), " cm "], draw, "transform")
+  end
+
+  # Without a page height, keep the matrix in top-left SVG coordinates.
+  def matrix(opts, height \\ nil) do
     opts = Keyword.validate!(opts, translate: {0, 0}, origin: {0, 0}, scale: 1, rotate: 0)
     {tx, ty} = pair!(opts[:translate])
     {ox, oy} = pair!(opts[:origin])
@@ -16,24 +21,29 @@ defmodule Scribex.Graphics do
     unless is_number(opts[:rotate]), do: raise(ArgumentError, "rotate must be degrees")
     angle = opts[:rotate] * :math.pi() / 180
     cos = :math.cos(angle)
-    sin = :math.sin(angle)
     # Conjugate the top-left transform by PDF's vertical axis flip.
-    py = doc.height - oy
+    direction = if height, do: -1, else: 1
+    py = if height, do: height - oy, else: oy
+    sin = direction * :math.sin(angle)
     a = sx * cos
-    b = -sx * sin
-    c = sy * sin
+    b = sx * sin
+    c = -sy * sin
     d = sy * cos
     e = ox + tx - a * ox - c * py
-    f = py - ty - b * ox - d * py
+    f = py + direction * ty - b * ox - d * py
 
     if abs(sx) < 0.00001 or abs(sy) < 0.00001,
       do: raise(ArgumentError, "scale must be nonzero at PDF precision")
 
-    scoped(doc, [numbers([a, b, c, d, e, f]), " cm "], draw, "transform")
+    [a, b, c, d, e, f]
   end
 
   def clip(doc, shape, draw) do
-    scoped(doc, [path(doc, shape), "W n "], draw, "clip")
+    clip_path(doc, path(doc, shape), false, draw)
+  end
+
+  def clip_path(doc, path, evenodd, draw) do
+    scoped(doc, [path, if(evenodd, do: "W* n ", else: "W n ")], draw, "clip")
   end
 
   defp scoped(doc, command, draw, name) when is_function(draw, 1) do
@@ -121,11 +131,16 @@ defmodule Scribex.Graphics do
     do: raise(ArgumentError, "expected a gradient circle {x, y, nonnegative radius}")
 
   defp shading(doc, type, coords, [_, _ | _] = colors) when is_list(colors) do
-    key = {type, numbers(coords), Enum.map(colors, &Scribex.Theme.ink(doc.theme, &1))}
+    register_shading(doc, type, coords, Enum.map(colors, &Scribex.Theme.ink(doc.theme, &1)))
+  end
+
+  defp shading(_, _, _, _), do: raise(ArgumentError, "a gradient needs at least two colors")
+
+  def register_shading(doc, type, coords, colors) do
+    key = {type, numbers(coords), colors}
     tag = Map.get_lazy(doc.shadings, key, fn -> "Sh#{map_size(doc.shadings) + 1}" end)
     {%{doc | shadings: Map.put(doc.shadings, key, tag)}, {:shading, tag}}
   end
 
-  defp shading(_, _, _, _), do: raise(ArgumentError, "a gradient needs at least two colors")
-  defp numbers(list), do: Enum.map_join(list, " ", &Layout.number/1)
+  def numbers(list), do: Enum.map_join(list, " ", &Layout.number/1)
 end

@@ -187,6 +187,14 @@ defmodule Scribex.Writer do
     ]
   end
 
+  defp gradient({:stops, [{_, from, to}]}), do: gradient([from, to])
+
+  defp gradient({:stops, intervals}) do
+    bounds = intervals |> Enum.drop(-1) |> Enum.map_join(" ", &Layout.number(elem(&1, 0)))
+    functions = Enum.map(intervals, fn {_, from, to} -> gradient([from, to]) end)
+    stitch(functions, bounds)
+  end
+
   defp gradient([from, to]) do
     ["<< /FunctionType 2 /Domain [0 1] /C0 [", from, "] /C1 [", to, "] /N 1 >>"]
   end
@@ -195,14 +203,17 @@ defmodule Scribex.Writer do
     intervals = length(colors) - 1
     functions = colors |> Enum.chunk_every(2, 1, :discard) |> Enum.map(&gradient/1)
     bounds = Enum.map_join(1..(intervals - 1), " ", &Layout.number(&1 / intervals))
+    stitch(functions, bounds)
+  end
 
+  defp stitch(functions, bounds) do
     [
       "<< /FunctionType 3 /Domain [0 1] /Functions [",
       functions,
       "] /Bounds [",
       bounds,
       "] /Encode [",
-      List.duplicate("0 1 ", intervals),
+      List.duplicate("0 1 ", length(functions)),
       "] >>"
     ]
   end

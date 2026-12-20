@@ -52,10 +52,10 @@ speech.
   transforms with eight DeviceCMYK reference colors. In tests with the
   current sRGB output intent, veraPDF rejected DeviceCMYK in PDF/A-2b and
   PDF/A-3b. Evaluate ICC-based CMYK color spaces before enabling archival use.
-- **SVG.** The [supported subset](README.md#supported-svg-subset) now includes
-  dashed strokes and signed offsets. Next, add local definitions for
-  clipping and gradients. Bound reference expansion, reject cycles and
-  keep external resources disabled.
+- **SVG.** The [Tidepool example](examples/svg.exs) now combines dashed
+  strokes with [local clips and gradient fills](README.md#clipping-paths-and-gradient-fills).
+  Reference expansion is bounded. Cycles and external resources are rejected.
+  Gradient strokes and varying opacity between stops remain unsupported.
 - **Text layout.** Try language-specific hyphenation with licensed patterns.
   Keep measurement, wrapping and rendering consistent in paragraphs, tables
   and columns. Expand bidirectional layout and the [OpenType prototype](README.md#opentype-shaping-prototype)

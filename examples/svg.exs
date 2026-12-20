@@ -4,7 +4,22 @@ alias Scribex, as: PDF
 # A single vector mark in three sizes. The background shows between waves.
 mark = """
 <svg viewBox="0 0 120 120" xmlns="http://www.w3.org/2000/svg" fill="currentColor">
-  <circle cx="60" cy="32" r="20"/>
+  <defs>
+    <clipPath id="disc"><circle cx="60" cy="32" r="20"/></clipPath>
+    <radialGradient id="glow" cx="38%" cy="28%" r="74%">
+      <stop offset="0" stop-color="#FFF8C5"/>
+      <stop offset="58%" stop-color="#FFBA52"/>
+      <stop offset="1" stop-color="#FF7243"/>
+    </radialGradient>
+    <linearGradient id="tide" x2="0" y2="100%">
+      <stop offset="0" stop-color="currentColor"/>
+      <stop offset="1" stop-color="#36ABA4"/>
+    </linearGradient>
+  </defs>
+  <g clip-path="url(#disc)">
+    <rect x="40" y="12" width="40" height="40" fill="url(#glow)"/>
+    <path d="M38 40 Q49 32 60 40 T82 40 V54 H38 Z" fill="url(#tide)"/>
+  </g>
   <path d="M31 32 C31 16 44 3 60 3 S89 16 89 32" fill="none" stroke="currentColor"
         stroke-width="4" stroke-linecap="round" stroke-dasharray="0 10" stroke-dashoffset="-5.5"/>
   <g fill="none" stroke="currentColor" stroke-width="7" stroke-linecap="round">
