@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Added inherited `stroke-dasharray` and `stroke-dashoffset` to SVG shapes
+  and paths, with signed offsets and up to 64 unitless lengths.
 - Both writers now embed 8-bit Adobe CMYK and YCCK JPEGs with `image/5`
   and `image/6`. Four-component images need a single Adobe APP14 marker
   with transform 0 or 2. PDF/A still requires conversion to sRGB first.

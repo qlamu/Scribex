@@ -1095,6 +1095,9 @@ defmodule Scribex do
   or a theme name to replace `currentColor` (default black).
 
   Supports groups, basic shapes and paths with lines and Bézier curves.
+  Use `stroke-dasharray` for up to 64 unitless dash and gap lengths and
+  `stroke-dashoffset` for a signed start offset. Both inherit from groups.
+  Use `stroke-dasharray="none"` for a solid stroke.
   See the [SVG subset](readme.html#svg-logos-and-icons) for syntax and limits.
   Unsupported features including text, CSS, arcs, references and embedded
   images raise `ArgumentError`. Input is limited to 256 KiB.

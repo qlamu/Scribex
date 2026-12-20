@@ -5,6 +5,7 @@ from pathlib import Path
 from pypdf import PdfReader
 
 white = (255, 255, 255)
+black = (0, 0, 0)
 blue = (0, 0, 255)
 reference = {}
 for path in sys.argv[1:]:
@@ -24,6 +25,12 @@ for path in sys.argv[1:]:
             (55, 25, blue), (70, 40, (128, 128, 255)),
             (111, 21, white), (115, 40, blue), (130, 40, (128, 128, 255)),
             (15, 86, white), (40, 90, (0, 255, 0)), (165, 95, (0, 0, 0)),
+            # Offset -2, +2, then solid. The SVG is scaled by two.
+            (77, 78, white), (82, 78, black), (89, 78, white), (95, 78, black),
+            (77, 86, black), (82, 86, white), (87, 86, black), (82, 94, black),
+            # A single dash starts at the top left of a rect and the right of a circle.
+            (84, 100, black), (84, 110, white), (123, 109, black), (118, 100, white),
+            (132, 106, black), (136, 106, white), (140, 106, black),
         ]:
             start = 3 * (width * y + x)
             actual = data[start:start + 3]

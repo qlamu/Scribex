@@ -16,6 +16,20 @@ defmodule Scribex.SVGTest do
 
   defp svg(body), do: "<svg width='40px' height='20'>#{body}</svg>"
 
+  @dashes """
+  <svg viewBox="0 0 40 20" fill="none" stroke="black" stroke-width="2"
+       stroke-dasharray="4 2" stroke-dashoffset="-2">
+    <path d="M0 2H40"/>
+    <line y1="6" x2="40" y2="6" stroke-dashoffset="2"/>
+    <line y1="10" x2="40" y2="10" stroke-dasharray="none"/>
+    <g stroke-dashoffset="0" stroke-dasharray="5 100">
+      <rect x="2" y="13" width="12" height="5"/>
+      <circle cx="21" cy="16" r="3"/>
+      <line x1="28" y1="16" x2="40" y2="16" stroke-linecap="round" stroke-dasharray="0 4"/>
+    </g>
+  </svg>
+  """
+
   test "positioned vector drawing supports theme colours, clipping and changing page sizes" do
     doc = PDF.new(compress: false, theme: [colors: [accent: "#FF0000"]]) |> PDF.space(12)
     placed = PDF.svg(doc, 20, 40, @icon, 160, color: :accent)
@@ -69,6 +83,63 @@ defmodule Scribex.SVGTest do
                {:curve_to, 13, 0, 14, 2, 15, 0},
                {:curve_to, 16, -2, 17, 0, 18, 0}
              ]
+  end
+
+  test "dash lengths and offsets inherit independently and reset between shapes" do
+    data = """
+    <svg viewBox="0 0 40 20" stroke="black" stroke-dashoffset="-1">
+      <g stroke-dasharray=" 3, 1 .5 " transform="scale(2)">
+        <line x2="10"/>
+        <line x2="10" stroke-dashoffset="1e1"/>
+        <line x2="10" stroke-dasharray="none"/>
+        <line x2="10" stroke-dasharray="0,0"/>
+        <line x2="10" stroke-dasharray="2"/>
+        <rect width="8" height="5" stroke="none"/>
+        <circle r="4" stroke-width="0"/>
+        <path d="M1 1L4 5"/>
+      </g>
+      <line x2="10"/>
+    </svg>
+    """
+
+    pdf = PDF.new(compress: false) |> PDF.svg(0, 0, data, 100) |> PDF.render()
+    pattern = "[3.0 1.0 0.5 3.0 1.0 0.5]"
+    assert length(:binary.matches(pdf, pattern <> " 8.0 d ")) == 2
+    assert pdf =~ pattern <> " 1.0 d "
+    assert pdf =~ "[2.0 2.0] 3.0 d "
+    assert length(:binary.matches(pdf, " d ")) == 4
+  end
+
+  test "dash lists require separators, bounded nonnegative lengths and a scalar offset" do
+    draw = fn attr ->
+      PDF.svg(PDF.new(), 0, 0, svg("<line stroke='black' x2='40' #{attr}/>"), 80)
+    end
+
+    for array <- [
+          "",
+          " ",
+          ",1",
+          "1,",
+          "1,,2",
+          "1, ,2",
+          "1+2",
+          "1.2.3",
+          "-1 2",
+          "1px 2",
+          "5%",
+          "1e-8",
+          "1000001",
+          "url(#id)",
+          String.duplicate("1 ", 65)
+        ] do
+      assert_raise ArgumentError, ~r/SVG/, fn -> draw.("stroke-dasharray='#{array}'") end
+    end
+
+    for offset <- ["", "none", "1 2", "1px", "10%", "-1000001"] do
+      assert_raise ArgumentError, ~r/SVG/, fn -> draw.("stroke-dashoffset='#{offset}'") end
+    end
+
+    assert draw.("stroke-dasharray='#{String.duplicate("1 ", 64)}'")
   end
 
   test "unsupported XML, elements, attributes and invalid geometry are rejected" do
@@ -179,7 +250,9 @@ defmodule Scribex.SVGTest do
 
   @tag :reader
   @tag :tmp_dir
-  test "both writers render vector crops, curves, opacity and isolated clips", %{tmp_dir: dir} do
+  test "both writers render vector crops, curves, dashes, opacity and isolated clips", %{
+    tmp_dir: dir
+  } do
     opts = [size: {180, 120}, margin: 0]
 
     paint = fn doc ->
@@ -187,6 +260,7 @@ defmodule Scribex.SVGTest do
       |> PDF.svg(10, 10, @icon, 80, height: 60, color: "#FF0000")
       |> PDF.svg(110, 20, @icon, 40, height: 40, fit: :cover, align: :right, radius: 20)
       |> PDF.svg(10, 80, svg("<path d='M0 20 Q20 -16 40 20Z' fill='#0F0'/>"), 60)
+      |> PDF.svg(76, 74, @dashes, 80)
       |> PDF.rect(160, 90, 10, 10, fill: "#000000")
     end
 
@@ -195,6 +269,8 @@ defmodule Scribex.SVGTest do
     stream = Path.join(dir, "stream.pdf")
     PDF.write!(buffered, build.(PDF.new(opts)))
     PDF.write_stream!(stream, opts, build)
+    {:ok, chunks} = PDF.stream_to([], fn chunks, data -> {:ok, [data | chunks]} end, opts, build)
+    assert IO.iodata_to_binary(Enum.reverse(chunks)) == File.read!(stream)
 
     {out, status} =
       System.cmd("python3", [Path.join(__DIR__, "read_svg.py"), buffered, stream],

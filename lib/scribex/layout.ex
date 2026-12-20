@@ -633,19 +633,22 @@ defmodule Scribex.Layout do
   # Control point distance for a cubic approximation of a quarter circle.
   @quarter_circle 4 * (:math.sqrt(2) - 1) / 3
 
-  def ellipse_path(doc, x, y, rx, ry) do
+  def ellipse_path(doc, x, y, rx, ry, start \\ :top) do
     kx = rx * @quarter_circle
     ky = ry * @quarter_circle
 
-    [
-      point(doc, {x, y - ry}),
-      "m ",
-      cubic(doc, {x + kx, y - ry}, {x + rx, y - ky}, {x + rx, y}),
+    top_right = cubic(doc, {x + kx, y - ry}, {x + rx, y - ky}, {x + rx, y})
+
+    rest = [
       cubic(doc, {x + rx, y + ky}, {x + kx, y + ry}, {x, y + ry}),
       cubic(doc, {x - kx, y + ry}, {x - rx, y + ky}, {x - rx, y}),
-      cubic(doc, {x - rx, y - ky}, {x - kx, y - ry}, {x, y - ry}),
-      "h "
+      cubic(doc, {x - rx, y - ky}, {x - kx, y - ry}, {x, y - ry})
     ]
+
+    case start do
+      :top -> [point(doc, {x, y - ry}), "m ", top_right, rest, "h "]
+      :right -> [point(doc, {x + rx, y}), "m ", rest, top_right, "h "]
+    end
   end
 
   def rounded_rect_path(doc, x, y, width, height, radius) do
@@ -714,10 +717,10 @@ defmodule Scribex.Layout do
   end
 
   def paint(doc, path, fill, stroke, weight, dash) do
-    paint_solid(doc, path, fill, stroke, weight, dash, %{evenodd: false})
+    paint_solid(doc, path, fill, stroke, weight, dash_pattern(dash), %{evenodd: false})
   end
 
-  def paint_solid(doc, path, fill, stroke, weight, dash, style) do
+  def paint_solid(doc, path, fill, stroke, weight, dash_command, style) do
     operator =
       cond do
         fill && stroke && style.evenodd -> "B*"
@@ -733,7 +736,7 @@ defmodule Scribex.Layout do
       if(stroke, do: [stroke, " RG "], else: []),
       number(weight),
       " w ",
-      dash_pattern(dash),
+      dash_command,
       if(stroke && Map.has_key?(style, :cap),
         do: [number(style.cap), " J ", number(style.join), " j 4 M "],
         else: []

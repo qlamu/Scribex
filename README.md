@@ -272,7 +272,20 @@ doc =
 PDF.write!("paid.pdf", doc)
 ```
 
-Run `mix run examples/svg.exs svg.pdf` to see the same mark at three sizes. For a logo used repeatedly in a report, draw it once in a [reusable component](#reusable-drawing-components) and place the component on each page.
+Run `mix run examples/svg.exs svg.pdf` to see a dotted arc above the sun at three sizes. For a logo used repeatedly in a report, draw it once in a [reusable component](#reusable-drawing-components) and place the component on each page.
+
+Use `stroke-dasharray` to alternate dashes and gaps. The two lines below inherit the same pattern. The second starts two units into a dash. Both the pattern and the offset scale with the drawing.
+
+```elixir
+lines = """
+<svg viewBox="0 0 80 20" stroke="black" stroke-width="2" stroke-dasharray="6 4">
+  <line y1="5" x2="80" y2="5"/>
+  <line y1="15" x2="80" y2="15" stroke-dashoffset="2"/>
+</svg>
+"""
+
+Scribex.svg(Scribex.new(), 48, 48, lines, 160)
+```
 
 #### Supported SVG subset
 
@@ -280,6 +293,7 @@ Run `mix run examples/svg.exs svg.pdf` to see the same mark at three sizes. For 
 - Use `g`, `rect`, `circle`, `ellipse`, `line`, `polygon`, `polyline` and `path`. Sizes and radii must be positive. Rectangle corners may use a single `rx` or `ry`, or equal values that fit within half the shorter side. Groups and shapes accept one `translate`, `scale` or `rotate` per element. Nest groups to combine transforms.
 - Paths support absolute and relative `M L H V C S Q T Z` commands with repeated coordinates. Convert elliptical arcs to Bézier curves before embedding.
 - Set `fill` and `stroke` to `#RGB`, `#RRGGBB`, `black`, `white`, `none` or `currentColor`. The default fill and current color are black. Stroke defaults to none. Presentation attributes inherit from the root and groups, including `fill-rule` (nonzero or evenodd), `stroke-width`, `stroke-linecap` (butt, round, square), `stroke-linejoin` (miter, round, bevel), `fill-opacity` and `stroke-opacity` (0 to 1).
+- `stroke-dasharray` accepts 1–64 nonnegative unitless lengths separated by spaces or commas. Odd lists repeat twice. Use `none` or all zeros for a solid stroke. A zero dash with round caps produces dots. Positive lengths must remain positive when rounded to five decimal places. `stroke-dashoffset` accepts a signed unitless number and defaults to zero. Both attributes inherit independently. Percentages and CSS units are unsupported.
 - Unsupported input raises `ArgumentError`. Omit text, CSS, filters, gradients, masks, embedded images, references, DTDs and XML entities. Scribex never fetches external resources. Ordinary XML comments and an optional XML 1.0 UTF-8 declaration are accepted. IDs are ignored.
 - Limits per SVG are 256 KiB, 1,024 elements, 12 levels including the root and 32 attributes per element. Numeric lists and paths allow 16,384 tokens per attribute. Numbers may use up to 32 bytes and an absolute value of 1,000,000. Root dimensions, viewBox sizes and absolute scale factors must be at least 0.00001.
 

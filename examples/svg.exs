@@ -5,6 +5,8 @@ alias Scribex, as: PDF
 mark = """
 <svg viewBox="0 0 120 120" xmlns="http://www.w3.org/2000/svg" fill="currentColor">
   <circle cx="60" cy="32" r="20"/>
+  <path d="M31 32 C31 16 44 3 60 3 S89 16 89 32" fill="none" stroke="currentColor"
+        stroke-width="4" stroke-linecap="round" stroke-dasharray="0 10" stroke-dashoffset="-5.5"/>
   <g fill="none" stroke="currentColor" stroke-width="7" stroke-linecap="round">
     <path d="M12 61 Q24 49 36 61 T60 61 T84 61 T108 61"/>
     <path d="M18 79 Q28.5 67 39 79 T60 79 T81 79 T102 79"/>

@@ -1,7 +1,7 @@
 defmodule Scribex.SVG do
   @moduledoc false
   alias Scribex.{Graphics, Image, Layout, Theme}
-  alias Scribex.SVG.{Path, XML}
+  alias Scribex.SVG.{Dash, Path, XML}
 
   @shapes %{
     "g" => [],
@@ -29,6 +29,8 @@ defmodule Scribex.SVG do
       fill: Layout.color("#000000"),
       stroke: nil,
       weight: 1,
+      dash: nil,
+      offset: 0,
       cap: 0,
       join: 0,
       evenodd: false,
@@ -142,6 +144,12 @@ defmodule Scribex.SVG do
       {"stroke-width", value}, s ->
         %{s | weight: nonnegative(value)}
 
+      {"stroke-dasharray", value}, s ->
+        %{s | dash: Dash.parse(value)}
+
+      {"stroke-dashoffset", value}, s ->
+        %{s | offset: Dash.offset(value)}
+
       {"fill-opacity", value}, s ->
         %{s | fill_opacity: opacity(value)}
 
@@ -190,7 +198,8 @@ defmodule Scribex.SVG do
         doc,
         [fill_opacity: s.fill_opacity, stroke_opacity: s.stroke_opacity],
         fn page ->
-          Layout.paint_solid(page, path, s.fill, stroke, s.weight, nil, s)
+          dash = if stroke, do: Dash.command(s.dash, s.offset), else: []
+          Layout.paint_solid(page, path, s.fill, stroke, s.weight, dash, s)
         end
       )
     else
@@ -211,9 +220,10 @@ defmodule Scribex.SVG do
     if rx != ry or rx * 2 > min(w, h),
       do: raise(ArgumentError, "SVG rect needs equal corner radii fitting both sides")
 
+    # SVG starts at the top and proceeds clockwise, which sets the dash origin.
     if rx > 0,
       do: Layout.rounded_rect_path(doc, x, y, w, h, rx),
-      else: Layout.rect_path(doc, x, y, w, h)
+      else: Layout.rect_path(doc, x, y + h, w, -h)
   end
 
   defp shape(doc, name, a) when name in ["circle", "ellipse"] do
@@ -225,7 +235,7 @@ defmodule Scribex.SVG do
         {size(a, "rx"), size(a, "ry")}
       end
 
-    Layout.ellipse_path(doc, coord(a, "cx"), coord(a, "cy"), rx, ry)
+    Layout.ellipse_path(doc, coord(a, "cx"), coord(a, "cy"), rx, ry, :right)
   end
 
   defp shape(doc, "line", a) do
