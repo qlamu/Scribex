@@ -245,6 +245,7 @@ defmodule Scribex.Layout do
         attachment_bytes: drawn.attachment_bytes,
         opacities: drawn.opacities,
         shadings: drawn.shadings,
+        gradient_strokes: drawn.gradient_strokes,
         components: drawn.components
     }
   end
@@ -741,17 +742,21 @@ defmodule Scribex.Layout do
       "q ",
       if(fill, do: [fill, " rg "], else: []),
       if(stroke, do: [stroke, " RG "], else: []),
-      number(weight),
-      " w ",
-      dash_command,
-      if(stroke && Map.has_key?(style, :cap),
-        do: [number(style.cap), " J ", number(style.join), " j 4 M "],
-        else: []
-      ),
+      stroke_style(weight, dash_command, if(stroke, do: style)),
       path,
       operator,
       " Q\n"
     ])
+  end
+
+  def stroke_style(weight, dash_command, style) do
+    caps =
+      case style do
+        %{cap: cap, join: join} -> [number(cap), " J ", number(join), " j 4 M "]
+        _ -> []
+      end
+
+    [number(weight), " w ", dash_command, caps]
   end
 
   defp dash_pattern(nil), do: []

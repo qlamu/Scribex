@@ -92,11 +92,14 @@ defmodule Scribex.Graphics do
     if fill == 1 and stroke == 1 do
       draw.(doc)
     else
-      key = {fill, stroke}
-      tag = Map.get_lazy(doc.opacities, key, fn -> "GS#{map_size(doc.opacities) + 1}" end)
-      doc = %{doc | opacities: Map.put(doc.opacities, key, tag)}
+      {doc, tag} = register_state(doc, {fill, stroke})
       doc |> Layout.op(["q /", tag, " gs "]) |> draw.() |> Layout.op("Q\n")
     end
+  end
+
+  def register_state(doc, key) do
+    tag = Map.get_lazy(doc.opacities, key, fn -> "GS#{map_size(doc.opacities) + 1}" end)
+    {%{doc | opacities: Map.put(doc.opacities, key, tag)}, tag}
   end
 
   defp opacity!(n) when is_number(n) and n >= 0 and n <= 1, do: n * 1.0

@@ -101,6 +101,7 @@ defmodule Scribex do
             component_refs: nil,
             opacities: %{},
             shadings: %{},
+            gradient_strokes: %{},
             used: %{},
             debug: false,
             tagged: false,
@@ -1100,7 +1101,9 @@ defmodule Scribex do
   Use `stroke-dasharray="none"` for a solid stroke.
   Define `clipPath`, `linearGradient` and `radialGradient` inside a root
   `defs` block. Use `clip-path="url(#window)"` on a group or shape and
-  `fill="url(#sky)"` for a gradient. References are local to this SVG.
+  `fill="url(#sky)"` or `stroke="url(#sky)"` for a gradient. Each stop can
+  set its own `stop-opacity`. For horizontal or vertical lines, set
+  `gradientUnits="userSpaceOnUse"`. References are local to this SVG.
   See the [SVG subset](readme.html#svg-logos-and-icons) for syntax and limits.
   Unsupported features including text, CSS, arcs, external references and embedded
   images raise `ArgumentError`. Input is limited to 256 KiB.

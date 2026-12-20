@@ -97,23 +97,35 @@ defmodule Scribex.SVG.Gradient do
           raise(ArgumentError, "expected SVG gradient stops")
       end)
 
-    [{_, first, alpha} | _] = parsed
-    {_, last, _} = List.last(parsed)
-
-    stops =
-      Enum.map(parsed, fn {offset, color, opacity} ->
-        if opacity != alpha, do: raise(ArgumentError, "SVG gradient stops need uniform opacity")
-        {offset, color}
-      end)
-
-    unless Enum.sort_by(stops, &elem(&1, 0)) == stops,
+    unless Enum.sort_by(parsed, &elem(&1, 0)) == parsed,
       do: raise(ArgumentError, "SVG gradient offsets must be nondecreasing")
 
-    # Pad the domain and omit zero-width intervals at hard color changes.
-    stops = Enum.map(stops, fn {offset, color} -> {Float.round(offset * 1.0, 5), color} end)
-    pairs = Enum.chunk_every([{0, first} | stops] ++ [{1, last}], 2, 1, :discard)
-    intervals = for [{lo, a}, {hi, b}] <- pairs, hi > lo, do: {hi, a, b}
-    {{:stops, intervals}, alpha}
+    # Use the same nonempty intervals for color and opacity, including at
+    # repeated offsets (hard transitions) and padded endpoints.
+    stops =
+      Enum.map(parsed, fn {offset, color, alpha} ->
+        {Float.round(offset * 1.0, 5), color, alpha}
+      end)
+
+    [{_, _, alpha} | _] = stops
+    first = put_elem(hd(stops), 0, 0)
+    last = put_elem(List.last(stops), 0, 1)
+    pairs = Enum.chunk_every([first | stops] ++ [last], 2, 1, :discard)
+    colors = for [{lo, a, _}, {hi, b, _}] <- pairs, hi > lo, do: {hi, a, b}
+
+    opacity =
+      if Enum.all?(stops, &(elem(&1, 2) == alpha)) do
+        alpha
+      else
+        levels =
+          for [{lo, _, a}, {hi, _, b}] <- pairs,
+              hi > lo,
+              do: {hi, Layout.number(a), Layout.number(b)}
+
+        {:stops, levels}
+      end
+
+    {{:stops, colors}, opacity}
   end
 
   defp stops(_, _), do: raise(ArgumentError, "SVG gradients need 2 to 64 stops")
@@ -126,10 +138,80 @@ defmodule Scribex.SVG.Gradient do
   def color(<<"#", _::binary-size(6)>> = hex, _), do: Layout.color(hex)
   def color(_, _), do: raise(ArgumentError, "unsupported SVG paint")
 
-  # Clip in shape coordinates first. Mapping the unit box afterwards keeps
-  # diagonals and elliptical radial gradients correct on non-square shapes.
-  def paint(doc, path, gradient, bounds, evenodd) do
-    {x, y, w, h} = if gradient.box, do: bounds, else: {0, 0, 1, 1}
+  def opacity(%{alpha: alpha}, value) when is_number(alpha), do: alpha * value
+  def opacity(_, value), do: value
+
+  def fill_bounds?(%{box: true}), do: true
+  def fill_bounds?(%{alpha: {:stops, _}}), do: true
+  def fill_bounds?(_), do: false
+
+  # Clip in shape coordinates before applying the gradient transform.
+  def fill(doc, _, _, {_, _, w, h}, _) when w < 0.00001 or h < 0.00001, do: doc
+
+  def fill(doc, path, gradient, bounds, evenodd) do
+    with_shading(doc, gradient, bounds, fn doc, tag, space ->
+      {doc, transform} = fill_transform(doc, gradient, space, bounds)
+
+      Layout.op(doc, [
+        "q ",
+        path,
+        if(evenodd, do: "W* n ", else: "W n "),
+        transform,
+        "/",
+        tag,
+        " sh Q\n"
+      ])
+    end)
+  end
+
+  defp fill_transform(doc, %{alpha: alpha} = gradient, {x, y, w, h}, _) when is_number(alpha) do
+    matrix = Graphics.numbers([w, 0, 0, -h, x, doc.height - y])
+
+    transform =
+      if gradient.transform, do: [Graphics.numbers(gradient.transform), " cm "], else: []
+
+    {doc, [matrix, " cm ", transform]}
+  end
+
+  defp fill_transform(doc, gradient, space, bounds) do
+    matrix = matrix(gradient, space)
+    {doc, mask} = mask(doc, gradient, matrix, bounds, 0)
+    {doc, [local_origin(doc), mask, matrix, " cm "]}
+  end
+
+  def stroke(doc, commands, gradient, bounds, style, dash) do
+    with_shading(doc, gradient, bounds, fn doc, tag, space ->
+      matrix = matrix(gradient, space)
+
+      # PDF miter limit 4 allows joins up to two stroke widths from the path.
+      pad = 2 * style.weight + 1
+      {doc, mask} = mask(doc, gradient, matrix, bounds, pad)
+
+      body =
+        IO.iodata_to_binary([
+          "/Pattern CS /Ink SCN ",
+          Layout.stroke_style(style.weight, dash, style),
+          Layout.path(%{height: 0}, commands),
+          "S\n"
+        ])
+
+      key = {tag, matrix, box(bounds, pad), body}
+
+      name =
+        Map.get_lazy(doc.gradient_strokes, key, fn ->
+          "Stroke#{map_size(doc.gradient_strokes) + 1}"
+        end)
+
+      doc = %{doc | gradient_strokes: Map.put(doc.gradient_strokes, key, name)}
+      Layout.op(doc, ["q ", local_origin(doc), mask, "/", name, " Do Q\n"])
+    end)
+  end
+
+  # Stroke width does not contribute to SVG object bounding boxes. A flat
+  # line can still be stroked in user space, but has no area to fill or mask.
+  defp with_shading(doc, gradient, bounds, draw) do
+    space = if gradient.box, do: bounds, else: {0, 0, 1, 1}
+    {_, _, w, h} = space
 
     if w < 0.00001 or h < 0.00001 do
       doc
@@ -137,22 +219,33 @@ defmodule Scribex.SVG.Gradient do
       {doc, {:shading, tag}} =
         Graphics.register_shading(doc, gradient.type, gradient.coords, gradient.stops)
 
-      matrix = Graphics.numbers([w, 0, 0, -h, x, doc.height - y])
-
-      transform =
-        if gradient.transform, do: [Graphics.numbers(gradient.transform), " cm "], else: []
-
-      Layout.op(doc, [
-        "q ",
-        path,
-        if(evenodd, do: "W* n ", else: "W n "),
-        matrix,
-        " cm ",
-        transform,
-        "/",
-        tag,
-        " sh Q\n"
-      ])
+      draw.(doc, tag, space)
     end
+  end
+
+  # Keep forms and masks independent of the page height so they can be
+  # shared across pages, headers and component placements.
+  defp local_origin(doc), do: ["1 0 0 1 0 ", Layout.number(doc.height), " cm "]
+
+  defp box({x, y, w, h}, pad), do: [x - pad, -y - h - pad, x + w + pad, -y + pad]
+
+  defp matrix(gradient, {x, y, w, h}) do
+    [a, b, c, d, e, f] = gradient.transform || [1, 0, 0, 1, 0, 0]
+    axes = Enum.map([w * a, -h * b, w * c, -h * d], &Float.round(&1 * 1.0, 5))
+    [xx, yx, xy, yy] = axes
+
+    if xx * yy == xy * yx,
+      do: raise(ArgumentError, "SVG gradient transform collapses at PDF precision")
+
+    Graphics.numbers(axes ++ [x + w * e, -y - h * f])
+  end
+
+  defp mask(doc, %{alpha: alpha}, _, _, _) when is_number(alpha), do: {doc, []}
+
+  defp mask(doc, gradient, matrix, bounds, pad) do
+    shading = {gradient.type, Graphics.numbers(gradient.coords), gradient.alpha}
+    key = {:mask, shading, matrix, Graphics.numbers(box(bounds, pad))}
+    {doc, tag} = Graphics.register_state(doc, key)
+    {doc, ["/", tag, " gs "]}
   end
 end

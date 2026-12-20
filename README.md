@@ -289,7 +289,7 @@ Scribex.svg(Scribex.new(), 48, 48, lines, 160)
 
 #### Clipping paths and gradient fills
 
-Place definitions in a `<defs>` block directly inside `<svg>`. Refer to them by ID within the same drawing. This example clips a sunset and a hill to one circle. The bundled `examples/svg.exs` combines a radial glow with a linear gradient.
+Place definitions in a `<defs>` block directly inside `<svg>`. Refer to them by ID within the same drawing. This example clips a sunset and a hill to one circle. The bundled `examples/svg.exs` uses a radial glow and waves that fade at both ends.
 
 ```elixir
 scene = """
@@ -313,9 +313,29 @@ doc = Scribex.svg(Scribex.new(), 48, 48, scene, 120)
 Scribex.write!("sunset.pdf", doc)
 ```
 
+Use the same gradient syntax for strokes. A horizontal or vertical line has zero height or width before stroking, so the default bounding box cannot define a gradient. Use `userSpaceOnUse` and specify the endpoints in SVG coordinates. Here the line fades from transparent to opaque over the first half, then changes color.
+
+```elixir
+rule = """
+<svg viewBox="0 0 120 12">
+  <defs>
+    <linearGradient id="ink" gradientUnits="userSpaceOnUse" x1="4" x2="116">
+      <stop offset="0" stop-color="#123D42" stop-opacity="0"/>
+      <stop offset="50%" stop-color="#123D42"/>
+      <stop offset="1" stop-color="#36ABA4"/>
+    </linearGradient>
+  </defs>
+  <line x1="4" x2="116" y1="6" y2="6" stroke="url(#ink)" stroke-width="6"/>
+</svg>
+"""
+
+Scribex.svg(Scribex.new(), 48, 48, rule, 240)
+```
+
 - **Clips** apply to a shape, a group or the root. Use one basic shape or path, including a compound path with `clip-rule="evenodd"`. Multiple untransformed rectangles, circles and ellipses form a union. Nested clipped groups intersect. A clip definition and a single child can each use one supported transform. `clipPathUnits` defaults to `userSpaceOnUse`. For an individual shape, `objectBoundingBox` maps coordinates from 0 to 1 across its unstroked bounds.
-- **Gradient fills** use `objectBoundingBox` by default. Set `gradientUnits="userSpaceOnUse"` to share coordinates across shapes. Coordinates accept numbers or percentages. Linear gradients run left to right by default. Set `x1`, `y1`, `x2` and `y2` for distinct endpoints. Radial gradients default to a centered circle of radius 50%. Set `cx`, `cy`, `r` and an optional interior focus `fx`, `fy`. Both kinds accept one `gradientTransform` and use `spreadMethod="pad"`.
-- **Stops** take `stop-color` (default black, or use `currentColor`) and a nondecreasing `offset` from 0 to 1 or 0% to 100%. Repeat an offset for a sharp color change. Use 2–64 stops with the same `stop-opacity` throughout. Use `fill-opacity` to fade a shape. Strokes can be solid or dashed in a single color.
+- **Gradient fills and strokes** use `objectBoundingBox` by default. Set `gradientUnits="userSpaceOnUse"` to share coordinates across shapes. Coordinates accept numbers or percentages. Linear gradients run left to right by default. Set `x1`, `y1`, `x2` and `y2` for distinct endpoints. Radial gradients default to a centered circle of radius 50%. Set `cx`, `cy`, `r` and an optional interior focus `fx`, `fy`. Both kinds accept one `gradientTransform` and use `spreadMethod="pad"`.
+- **Stops** take `stop-color` (default black, or use `currentColor`) and a nondecreasing `offset` from 0 to 1 or 0% to 100%. Use 2–64 stops. Each `stop-opacity` accepts the same numeric range or percentages and defaults to 1. Color and opacity interpolate independently. Repeat an offset for a sharp transition. The resulting opacity multiplies `fill-opacity` or `stroke-opacity`.
+- **Gradient strokes** preserve dashes, caps and joins. Both writers reuse identical vector outlines and opacity masks. Each distinct gradient outline adds a PDF form that stays in memory until the document is complete.
 - **Local references** use `url(#id)`. A gradient can inherit attributes and stops from another gradient of the same kind using `href="#id"`. IDs must be unique when definitions are present. Definition IDs start with an ASCII letter or underscore and allow letters, digits, underscores, dots and hyphens up to 128 characters. Each SVG allows 128 definitions, 8 gradients per inheritance chain and 65,536 clip commands across all uses. Missing, mismatched and cyclic references raise `ArgumentError`.
 
 #### Supported SVG subset
@@ -323,7 +343,7 @@ Scribex.write!("sunset.pdf", doc)
 - Supply a UTF-8 `<svg>` with quoted attributes. A `viewBox="minX minY width height"` defines the source bounds and takes precedence over root dimensions. Without a viewBox, supply both `width` and `height`. Root dimensions may use `px`. The viewport clips overflow. Shape geometry uses unitless SVG coordinates.
 - Use `g`, `rect`, `circle`, `ellipse`, `line`, `polygon`, `polyline` and `path`. Sizes and radii must be positive. Rectangle corners may use a single `rx` or `ry`, or equal values that fit within half the shorter side. Groups and shapes accept one `translate`, `scale` or `rotate` per element. Nest groups to combine transforms.
 - Paths support absolute and relative `M L H V C S Q T Z` commands with repeated coordinates. Convert elliptical arcs to Bézier curves before embedding.
-- Set `fill` and `stroke` to `#RGB`, `#RRGGBB`, `black`, `white`, `none` or `currentColor`. The default fill and current color are black. Stroke defaults to none. Presentation attributes inherit from the root and groups, including `fill-rule` (nonzero or evenodd), `stroke-width`, `stroke-linecap` (butt, round, square), `stroke-linejoin` (miter, round, bevel), `fill-opacity` and `stroke-opacity` (0 to 1).
+- Set `fill` and `stroke` to `#RGB`, `#RRGGBB`, `black`, `white`, `none`, `currentColor` or `url(#id)`. The default fill and current color are black. Stroke defaults to none. Presentation attributes inherit from the root and groups, including `fill-rule` (nonzero or evenodd), `stroke-width`, `stroke-linecap` (butt, round, square), `stroke-linejoin` (miter, round, bevel), `fill-opacity` and `stroke-opacity` (0 to 1).
 - `stroke-dasharray` accepts 1–64 nonnegative unitless lengths separated by spaces or commas. Odd lists repeat twice. Use `none` or all zeros for a solid stroke. A zero dash with round caps produces dots. Positive lengths must remain positive when rounded to five decimal places. `stroke-dashoffset` accepts a signed unitless number and defaults to zero. Both attributes inherit independently. Percentages and CSS units are unsupported.
 - Unsupported input raises `ArgumentError`. Omit text, CSS, filters, masks, embedded images, `<use>`, external references, DTDs and XML entities. Scribex never fetches external resources. Ordinary XML comments and an optional XML 1.0 UTF-8 declaration are accepted.
 - Limits per SVG are 256 KiB, 1,024 elements, 12 levels including the root and 32 attributes per element. Numeric lists and paths allow 16,384 tokens per attribute. Numbers may use up to 32 bytes and an absolute value of 1,000,000. Root dimensions, viewBox sizes and absolute scale factors must be at least 0.00001.

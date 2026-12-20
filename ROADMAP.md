@@ -53,9 +53,10 @@ speech.
   current sRGB output intent, veraPDF rejected DeviceCMYK in PDF/A-2b and
   PDF/A-3b. Evaluate ICC-based CMYK color spaces before enabling archival use.
 - **SVG.** The [Tidepool example](examples/svg.exs) now combines dashed
-  strokes with [local clips and gradient fills](README.md#clipping-paths-and-gradient-fills).
-  Reference expansion is bounded. Cycles and external resources are rejected.
-  Gradient strokes and varying opacity between stops remain unsupported.
+  strokes with [local clips and gradients](README.md#clipping-paths-and-gradient-fills).
+  Both fills and strokes support varying opacity between stops.
+  The [reader check](test/read_svg_gradients.py) verifies blending over
+  different backgrounds, including inside reusable components.
 - **Text layout.** Try language-specific hyphenation with licensed patterns.
   Keep measurement, wrapping and rendering consistent in paragraphs, tables
   and columns. Expand bidirectional layout and the [OpenType prototype](README.md#opentype-shaping-prototype)

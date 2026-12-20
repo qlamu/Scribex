@@ -109,7 +109,9 @@ defmodule Scribex.SVGDefinitionsTest do
           {"<clipPath id='c'><use href='#c'/></clipPath>", ""},
           {"<linearGradient id='g' href='https://example.org/#g'/>", ""},
           {"<linearGradient id='a' href='#b'/><linearGradient id='b' href='#a'/>", ""},
-          {gradient, "<g stroke='url(#g)'/>"},
+          {clip, "<g stroke='url(#c)'/>"},
+          {gradient, "<g stroke='url(#missing)'/>"},
+          {gradient, "<g stroke='url(https://example.org/a.svg#g)'/>"},
           {"<linearGradient id='g' x2='0'>#{@stops}</linearGradient>", ""},
           {"<linearGradient id='g' x2='1e-8'>#{@stops}</linearGradient>", ""},
           {"<linearGradient id='g' spreadMethod='repeat'>#{@stops}</linearGradient>", ""},
@@ -117,7 +119,7 @@ defmodule Scribex.SVGDefinitionsTest do
           {"<radialGradient id='g' fx='2'>#{@stops}</radialGradient>", ""},
           {"<linearGradient id='g'><stop offset='.7'/><stop offset='.5'/></linearGradient>", ""},
           {"<linearGradient id='g'><stop offset='101%'/><stop/></linearGradient>", ""},
-          {"<linearGradient id='g'><stop stop-opacity='.3'/><stop/></linearGradient>", ""},
+          {"<linearGradient id='g'><stop stop-opacity='101%'/><stop/></linearGradient>", ""},
           {"<linearGradient id='g'>#{String.duplicate("<stop/>", 65)}</linearGradient>", ""},
           {"<script id='s'/>", ""}
         ] do

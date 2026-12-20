@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Added linear and radial SVG gradient strokes, including dashed outlines.
+  Both fills and strokes interpolate `stop-opacity` between stops and combine
+  it with `fill-opacity` or `stroke-opacity` in both PDF writers.
 - Added local SVG clipping paths and linear and radial gradient fills to
   `svg/5` and `svg/6`. Both writers share PDF shading resources. References
   are bounded and checked for missing definitions, type mismatches and cycles.

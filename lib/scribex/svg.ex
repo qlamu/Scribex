@@ -106,13 +106,14 @@ defmodule Scribex.SVG do
   defp element(page, name, geometry, [], style, clip) do
     commands = Geometry.shape(name, geometry)
     style = if name == "line", do: %{style | fill: nil}, else: style
+    style = if style.weight == 0, do: %{style | stroke: nil}, else: style
 
     bounds =
-      if match?(%{box: true}, style.fill) or match?(%{box: true}, clip),
+      if Gradient.fill_bounds?(style.fill) or is_map(style.stroke) or match?(%{box: true}, clip),
         do: Geometry.bounds(commands)
 
     Definitions.clipped(page, clip, bounds, fn canvas ->
-      paint(canvas, Layout.path(canvas, commands), style, bounds)
+      paint(canvas, commands, style, bounds)
     end)
   end
 
@@ -129,6 +130,9 @@ defmodule Scribex.SVG do
 
       {"fill", value}, s ->
         %{s | fill: Gradient.color(value, s.color)}
+
+      {"stroke", "url(" <> _ = value}, s ->
+        %{s | stroke: Definitions.fetch!(value, s.defs, :gradient)}
 
       {"stroke", value}, s ->
         %{s | stroke: Gradient.color(value, s.color)}
@@ -174,30 +178,41 @@ defmodule Scribex.SVG do
     n
   end
 
-  defp paint(doc, path, s, bounds) do
-    stroke = if s.weight > 0, do: s.stroke
+  defp paint(doc, _, %{fill: nil, stroke: nil}, _), do: doc
 
-    alpha =
-      case s.fill do
-        %{alpha: opacity} -> opacity * s.fill_opacity
-        _ -> s.fill_opacity
-      end
+  defp paint(doc, commands, s, bounds) do
+    alpha = [
+      fill_opacity: Gradient.opacity(s.fill, s.fill_opacity),
+      stroke_opacity: Gradient.opacity(s.stroke, s.stroke_opacity)
+    ]
 
-    Graphics.opacity(doc, [fill_opacity: alpha, stroke_opacity: s.stroke_opacity], fn page ->
+    Graphics.opacity(doc, alpha, fn page ->
+      dash = if s.stroke, do: Dash.command(s.dash, s.offset), else: []
+      path = if s.fill || is_binary(s.stroke), do: Layout.path(page, commands)
+
+      # Each gradient owns its mask. Restore the graphics state between
+      # the interior and outline, even when both use the same gradient.
       {page, fill} =
         case s.fill do
           %{kind: :gradient} = gradient ->
-            {Gradient.paint(page, path, gradient, bounds, s.evenodd), nil}
+            {Gradient.fill(page, path, gradient, bounds, s.evenodd), nil}
 
           solid ->
             {page, solid}
         end
 
-      if fill || stroke do
-        dash = if stroke, do: Dash.command(s.dash, s.offset), else: []
-        Layout.paint_solid(page, path, fill, stroke, s.weight, dash, s)
-      else
-        page
+      case s.stroke do
+        %{kind: :gradient} = gradient ->
+          page =
+            if fill, do: Layout.paint_solid(page, path, fill, nil, s.weight, [], s), else: page
+
+          Gradient.stroke(page, commands, gradient, bounds, s, dash)
+
+        nil when is_nil(fill) ->
+          page
+
+        solid ->
+          Layout.paint_solid(page, path, fill, solid, s.weight, dash, s)
       end
     end)
   end

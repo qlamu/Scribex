@@ -104,9 +104,27 @@ defmodule Scribex.Writer do
         {["/", image.tag, " ", ref(id), " "], objects}
       end)
 
-    {states, objects} = graphics_resources(doc.opacities, "ExtGState", objects, &opacity/1)
-    {shadings, objects} = graphics_resources(doc.shadings, "Shading", objects, &shading/1)
-    shared = ["<< /Font << ", fonts, " >>", states, shadings, " /XObject << ", images]
+    {states, objects} = graphics_resources(doc.opacities, objects, &opacity/2)
+    {shadings, objects} = graphics_resources(doc.shadings, objects, &add(&2, shading(&1)))
+    ids = Map.new(shadings)
+
+    {strokes, objects} =
+      graphics_resources(
+        doc.gradient_strokes,
+        objects,
+        &gradient_stroke(&1, &2, ids, doc.compress)
+      )
+
+    shared = [
+      "<< /Font << ",
+      fonts,
+      " >>",
+      resource_dict("ExtGState", states),
+      resource_dict("Shading", shadings),
+      " /XObject << ",
+      images,
+      references(strokes)
+    ]
 
     # A component can reference earlier components. Give each form only the
     # component names it actually uses, keeping the resource graph acyclic.
@@ -157,29 +175,68 @@ defmodule Scribex.Writer do
     stream(commands, compress, dict)
   end
 
-  defp graphics_resources(entries, _, objects, _) when map_size(entries) == 0, do: {[], objects}
-
-  defp graphics_resources(entries, type, objects, encode) do
-    {refs, objects} =
-      entries
-      |> Enum.sort_by(&elem(&1, 1))
-      |> Enum.map_reduce(objects, fn {key, tag}, objects ->
-        {id, objects} = add(objects, encode.(key))
-        {["/", tag, " ", ref(id), " "], objects}
-      end)
-
-    {[" /", type, " << ", refs, " >>"], objects}
+  defp graphics_resources(entries, objects, encode) do
+    entries
+    |> Enum.sort_by(&elem(&1, 1))
+    |> Enum.map_reduce(objects, fn {key, tag}, objects ->
+      {id, objects} = encode.(key, objects)
+      {{tag, id}, objects}
+    end)
   end
 
-  defp opacity({fill, stroke}) do
-    ["<< /Type /ExtGState /ca ", Layout.number(fill), " /CA ", Layout.number(stroke), " >>"]
+  defp resource_dict(_, []), do: []
+  defp resource_dict(type, entries), do: [" /", type, " << ", references(entries), " >>"]
+
+  defp references(entries),
+    do: Enum.map(entries, fn {tag, id} -> ["/", tag, " ", ref(id), " "] end)
+
+  # A pattern's matrix is relative to the parent stream's default coordinates.
+  # A local form lets a stroke follow any placement, including nested transforms.
+  defp gradient_stroke({tag, matrix, box, commands}, objects, ids, compress) do
+    resources = [
+      "<< /Pattern << /Ink << /Type /Pattern /PatternType 2 /Matrix [",
+      matrix,
+      "] /Shading ",
+      ref(Map.fetch!(ids, tag)),
+      " >> >> >>"
+    ]
+
+    add(objects, form_stream(commands, box, resources, compress))
   end
 
-  defp shading({type, coords, colors}) do
+  defp opacity({fill, stroke}, objects) do
+    add(objects, [
+      "<< /Type /ExtGState /ca ",
+      Layout.number(fill),
+      " /CA ",
+      Layout.number(stroke),
+      " >>"
+    ])
+  end
+
+  # A gray luminosity group supplies alpha without painting a background.
+  defp opacity({:mask, shading, matrix, box}, objects) do
+    dict = [
+      " /Type /XObject /Subtype /Form /BBox [",
+      box,
+      "]",
+      " /Group << /S /Transparency /I true /CS /DeviceGray >>",
+      " /Resources << /Shading << /Alpha ",
+      shading(shading, "DeviceGray"),
+      " >> >>"
+    ]
+
+    {id, objects} = add(objects, stream([matrix, " cm /Alpha sh\n"], false, dict))
+    add(objects, ["<< /Type /ExtGState /SMask << /S /Luminosity /G ", ref(id), " >> >>"])
+  end
+
+  defp shading({type, coords, colors}, space \\ "DeviceRGB") do
     [
       "<< /ShadingType ",
       int(type),
-      " /ColorSpace /DeviceRGB /Coords [",
+      " /ColorSpace /",
+      space,
+      " /Coords [",
       coords,
       "] /Extend [true true] /Function ",
       gradient(colors),
